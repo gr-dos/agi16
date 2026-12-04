@@ -1,91 +1,157 @@
 # Milestone 1
 
-From #2: document the architecture, the license audit,
-resource and command coverage, the memory strategy and the target
-hardware. Then show a minimal Questive-generated AGI game loading and
-running under DOS: in an emulator first, then on physical vintage
-hardware, including an XT-class machine where feasible.
+From #2: document the architecture, the license audit, resource and
+command coverage, the memory strategy and the target hardware. Then show
+a minimal Questive-generated AGI game loading and running under DOS: in
+an emulator first, then on physical vintage hardware, including an
+XT-class machine where feasible.
 
-## Fixtures
+Scope decisions (2026-12-04): **EGA** only (CGA is a stretch goal), **PC
+speaker sound required**, **JWasm**.
 
-What Questive can build today (December 2026):
+## Fixture baseline
 
-| Fixture | Source | Exercises |
+The Questive fixtures are pinned in `tests/fixtures/` (see its
+`README.md`): revision `ccbdf8e`, taken from that revision's CI
+artifact, with checksums.
+
+| Fixture | Questive chapter | Exercises |
 |---|---|---|
-| `hello` | `tests/golden/hello` in Questive | resource loading, logic 0, `call.v`, a message window, `quit` |
-| `room` | tutorial chapter 2 (`island.qv`, `beach.agp`) | picture drawing, `show.pic` |
-| `ego` | tutorial chapter 3 (`ego.agv`) | views, `animate.obj`, `position`, `draw`, arrow-key movement, priority, control lines, horizon, mirrored cels |
+| `hello` | 01-hello-world | resource loading, logic 0, `call.v`, a message window, `quit` |
+| `room` | 02-a-room-of-your-own | picture drawing, `show.pic` |
+| `ego` | 03-meet-ego | views, `animate.obj`, `position`, `draw`, arrow-key movement, priority, control lines, horizon, mirrored cels |
+| `world` | 04-a-world-to-explore | a second room and transitions in both directions (`new.room`, `equaln`) |
 
-The fixtures are regenerated with a pinned Questive revision. Commit the
-generated files together with that revision and Questive's license. Check
-the provenance of the tutorial art first (LICENSE-PROVENANCE.md).
+Hand-written fixtures, which are original MIT-licensed work built by
+scripts in `scripts/`:
 
-The bytecode Questive emits uses 18 actions (`return`, `assignn`, `set`,
-`reset`, `new.room`, `call.v`, `load.pic`, `draw.pic`, `show.pic`,
-`discard.pic`, `load.view`, `animate.obj`, `draw`, `position`,
-`set.view`, `set.key`, `print`, `quit`) and 3 conditions (`isset`,
-`controller`, `not`).
+| Fixture | Exercises |
+|---|---|
+| `sound` | PC speaker: `load.sound`, `sound`, `stop.sound`, the completion flag, gameplay continuing during sound (HARDWARE.md) |
+| `pri` | small pictures with hand-authored expected priority maps, plus `show.pri.screen` for local oracle captures (ARCHITECTURE.md, "Oracles") |
+| `control` | `or` (`FC`) and `else` (`FE`), which the Questive fixtures do not use |
+| malformed | corrupted copies of the above (ARCHITECTURE.md, "Malformed input") |
+
+`tests/fixtures/opcodes.tsv` is generated from the Questive fixtures
+themselves by `scripts/agi-opcodes`, and `make check` keeps it current.
+At this revision they use:
+
+- 18 actions: `return`, `assignn`, `set`, `reset`, `new.room`, `call.v`,
+  `load.pic`, `draw.pic`, `show.pic`, `discard.pic`, `load.view`,
+  `animate.obj`, `draw`, `position`, `set.view`, `print`, `set.key`,
+  `quit`
+- 3 test commands: `equaln`, `isset`, `controller`
+- the control codes `if` (`FF`) and `not` (`FD`)
+
+Milestone 1 also adds the 3 sound actions, `or` and `else`. Supporting
+this set is milestone 1. It is not compatibility with a newer Questive,
+or with AGI 2.936 in general (COVERAGE.md).
 
 The interpreter must also do, without any logic code:
 
 - ego movement from the arrow keys (press to start, press again to stop)
 - loop selection by direction (right, left, down, up)
-- drawing in priority order from the priority screen
-- blocking at priority 0 control lines and at the horizon (row 36 at room
-  start)
+- drawing in priority order, using the priority screen
+- blocking at priority 0 control lines, and at the horizon (row 36 at
+  room start)
 - placing an object at the nearest acceptable position
 - the message window, closed with Enter
 - the "Press ENTER to quit. Press ESC to keep playing." prompt for
   `quit(0)`
 
-Questive's `docs/agi-backend.md` records the 2.936 details for each of
-these: `%` handling, mirroring and the start position. agi16 must match
-that behaviour.
+Questive's `docs/agi-backend.md` records the 2.936 details of `%`
+handling, mirroring and the start position. agi16 must match them.
 
 ## Exit criteria
 
-1. The docs in this directory are reviewed and merged. Decided on
-   2026-12-04: EGA first with CGA as a stretch goal (HARDWARE.md), and
-   JWasm (MEMORY.md). Still open: the policy on reading Sierra's
-   recovered source (LICENSE-PROVENANCE.md).
-2. `gr-dos/agi16` exists, built from the hello16 template, with
-   protected `main` and CI. Done: the skeleton builds `agi16.exe` in the
-   large model with a JWasm module, and tests it under DOSBox-X on an EGA
-   machine and a CGA machine.
-3. `make test` under DOSBox-X passes for:
-   - `hello`: the message is shown, Enter quits, the exit status is 0,
-     and the video mode and the timer are restored
-   - `room`: the visual and priority dumps match the expected dumps
-   - `ego`: a key script walks ego in four directions, and the dumped
-     positions, loops and blocked moves match the expected values
-4. The same three fixtures run on an XT-class machine (or the closest
-   machine available) and the run is recorded. A speed shortfall is
-   recorded, not treated as a failure.
-5. Reported, but not yet a gate: `agi16.exe` size, peak heap use per
-   fixture, and the free conventional memory needed.
+Every criterion is checked by `make check` and `make test` in CI, unless
+it says otherwise. "Dump", "capture" and "state" are defined in
+ARCHITECTURE.md, "Test design".
+
+1. **Docs.** The documents in this directory are reviewed and merged.
+   Decided: EGA first with CGA as a stretch goal, sound required, JWasm.
+   Still open: the policy on reading Sierra's recovered source
+   (LICENSE-PROVENANCE.md).
+2. **Repository.** `gr-dos/agi16` exists, from the hello16 template, with
+   protected `main` and CI. *Done.*
+3. **Fixture baseline.** `make check` passes: the checksums match, and
+   `opcodes.tsv` regenerates identically.
+4. **Scenarios** (each also checks the exit status, and that the state
+   is the same before and after):
+   - `hello`: a capture shows the message window with its text. Enter
+     ends the game with status 0.
+   - `room`: the visual and priority planes in the dump match the
+     approved expected planes, and a capture matches the expected
+     framebuffer.
+   - `ego`: a key script walks ego in all four directions, with dumps
+     every 2 cycles. The positions, loops and cels match the expected
+     sequence, including the cycle where ego is stopped by a control
+     line and by the horizon. Captures at chosen cycles match.
+   - `world`: ego walks into the second room and back. The room number,
+     ego's arrival positions and the picture shown match at each step.
+   - `sound`: the counter advances while the sound plays, the flag is
+     set at the expected cycle, `stop.sound` silences the speaker, and
+     port 61h shows the speaker off after exit.
+   - `pri`: the priority planes match the hand-authored maps.
+   - `control`: `or` and `else` take the expected branches.
+5. **Robustness.** Every malformed fixture exits with status 2 and the
+   expected message, and the state is the same before and after.
+   Ctrl-Break during a game exits with status 4 and the state is
+   restored. On `machine=cga`, agi16 exits with status 1 and nothing is
+   changed.
+6. **Minimum machine.** The scenarios pass with `cputype=8086`,
+   `dos mem limit=256` and `ver=2.11`. With `cycles=300` they finish;
+   speed is reported, not gated.
+7. **Size and memory.** CI fails if `agi16.exe` is larger than 65,536
+   bytes (MEMORY.md). The peak heap use for each fixture, and the free
+   conventional memory needed, are **reported** in the test output and
+   recorded here; they are not gated.
+8. **Hardware** (by hand). The Questive fixtures and the sound fixture
+   run on an XT-class machine with EGA (or the closest available), and
+   the run is recorded as in HARDWARE.md. A speed shortfall is recorded,
+   not treated as a failure.
 
 ## Tasks
 
-- [ ] Review and merge these docs; record the decision on Sierra's
+- [ ] Review and merge these documents; record the decision on Sierra's
       recovered source.
 - [x] Create `gr-dos/agi16` from hello16. Switch to the large model and
       LIBC16L, and add JWasm.
-- [ ] `res`: the DIR and VOL readers, decryption, `OBJECT`,
-      `WORDS.TOK`. Tests on hand-made fixtures.
-- [ ] `heap`: accounting, and out-of-memory reporting.
-- [ ] `debug`: `/keys`, `/cycles`, `/dump`, `/fast`, `/nogfx`.
-- [ ] `logic`: the dispatcher, the M1 commands and conditions, and
-      `if` / `not` / `or` / `else`. Unknown commands stop with a clear
-      error naming the logic and the offset.
-- [ ] `timer` and the main loop, with `v10`.
-- [ ] `pic`: all drawing commands and pens, and flood fill. Compare
-      against independently captured expected dumps.
-- [ ] `gfx_ega`: mode 0Dh, blitting dirty rectangles, ROM font text, and
-      restoring the mode.
-- [ ] `text`: the message window, and the quit prompt.
+- [x] `--info` (memory, DOS version, video mode, EGA), the
+      minimum-machine DOSBox-X run, and the executable size gate.
+- [x] Pin the Questive fixtures; `scripts/agi-opcodes`, `opcodes.tsv`,
+      `make check`.
+- [ ] Check every COVERAGE.md signature against the AGI Specs command
+      reference.
+- [ ] `tests/dos/state.exe`, and before-and-after state checks in
+      `tests/run.sh`.
+- [ ] `debug`: `/keys`, `/cycles`, `/dump`, `/capture`, `/fast`,
+      `/nogfx`; the dump format document; `scripts/dump-diff`.
+- [ ] `main`: exit statuses, and `machine_restore()` with the
+      installation bitmask, INT 23h and INT 24h.
+- [ ] `res` and `heap`: DIR and VOL readers with every check in
+      ARCHITECTURE.md, decryption, `OBJECT`, `WORDS.TOK`, `RES_MAX`,
+      accounting.
+- [ ] `logic`: the load-time bytecode scan; the dispatcher; the M1
+      commands, tests and control codes; the call depth limit.
+- [ ] `timer`: the INT 8 handler (60 Hz, BIOS chaining, EOI ownership),
+      and the main loop with `v10`.
+- [ ] `pic`: all drawing commands and pens, and the flood fill with its
+      fixed span stack.
+- [ ] `gfx_ega`: mode 0Dh, the blit table, dirty rectangles, ROM font
+      text, captures.
+- [ ] `text`: message windows, restored from the packed buffer; the quit
+      prompt.
 - [ ] `view` and `obj`: cel drawing, mirroring, placement, motion,
-      priority, control lines and the horizon.
+      priority, control lines, the horizon, and the compositing rules
+      (ARCHITECTURE.md).
 - [ ] `input`: INT 16h and `set.key`.
+- [ ] `snd`: PC speaker playback, completion flag, `stop.sound`.
+- [ ] Hand-written fixtures and their scripts: `sound`, `pri`, `control`,
+      malformed.
+- [ ] Oracles: approved expected planes and captures, with the oracle
+      recorded; local 2.936 and ScummVM comparisons, including note
+      timing and the sound flag.
 - [ ] Measure and record size and memory. Run on hardware and record the
       results.
 - [ ] Set `VERSION` to 0.01, which releases it.

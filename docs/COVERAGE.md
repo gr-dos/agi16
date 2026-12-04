@@ -4,20 +4,35 @@ Target: AGI v2, interpreter 2.936 (the last AGI2 version: KQ3 2.14,
 SQ2 2.0D/F). AGI v3 (combined `DIR` file, compressed resources, more
 commands) is out of scope until v2 works.
 
-Plan column: **M1** = needed by milestone 1 (what Questive emits today, see
-MILESTONE-1.md). Blank = later. The status of each command is tracked in
-this file as it is implemented.
+Plan column: **M1** = needed by milestone 1. That is the commands the
+pinned Questive fixtures use (`tests/fixtures/opcodes.tsv`, produced from
+the fixtures themselves by `scripts/agi-opcodes`), plus PC speaker sound,
+which milestone 1 requires and which has its own hand-written fixture.
+Blank = later. The status of each command is tracked in this file as it
+is implemented.
+
+There are three separate levels of compatibility:
+
+1. **The M1 baseline**: the commands and behaviour used by the fixtures
+   pinned in `tests/fixtures/README.md`.
+2. **Newer Questive output**: moving to a newer revision is a deliberate
+   fixture update, and any new commands become new milestone scope.
+3. **General AGI 2.936 compatibility**: the whole tables below.
+
+`scripts/agi-opcodes` reads the command numbers and argument signatures
+from the tables in this file. Changing a table changes how fixtures are
+decoded, and `make check` catches any disagreement.
 
 ## Resources
 
 | File / resource | Format | Plan |
 |---|---|---|
 | `LOGDIR`, `PICDIR`, `VIEWDIR`, `SNDDIR` | up to 256 3-byte entries: volume in the high 4 bits, offset in the low 20 bits, big-endian; `FF FF FF` means absent | M1 |
-| `VOL.n` | each resource has a 5-byte header: `12 34`, volume, little-endian 16-bit length | M1 (only `VOL.0` in Questive fixtures; several volumes later) |
+| `VOL.n` | each resource has a 5-byte header: `12 34`, volume, little-endian 16-bit length | M1 (only `VOL.0` in the fixtures; several volumes later). A resource longer than 65,530 bytes is rejected (MEMORY.md). |
 | Logic | 16-bit bytecode length, bytecode, then the message section; messages XOR-encrypted with "Avis Durgan" | M1 |
 | Picture | vector commands `F0`-`FA`, ending with `FF` (colours, pens, lines, fill, plot) | M1 (everything Questive validates: `F0`-`FA` with every pen) |
 | View | loops → cels; each cel is run-length rows, has a transparent colour, and may be mirrored | M1 (including in-place mirroring of 2-loop views) |
-| Sound | 4 voices of notes; the PC speaker plays the first voice only | later |
+| Sound | 4 little-endian voice offsets, then each voice's 5-byte notes (16-bit duration in 1/60 s ticks, 10-bit frequency divider, attenuation), ending with `FF FF`. The PC speaker plays the first voice only. | M1 (hand-written fixture; Questive cannot generate sound yet) |
 | `WORDS.TOK` | 26 letter offsets, then prefix-compressed words, each with a 16-bit group number | M1: load it (Questive's is empty); `said` later |
 | `OBJECT` | encrypted; animated object count, item names, starting rooms | M1 |
 | Save files | interpreter state | later |
@@ -25,11 +40,13 @@ this file as it is implemented.
 ## Conditions (test commands)
 
 Bytes `FC` (or), `FD` (not), `FE` (else / goto) and `FF` (if) are control
-codes, not commands.
+codes, not commands. The M1 fixtures use `FF` (if) and `FD` (not); `FC`
+and `FE` are implemented in M1 anyway, since they are part of decoding
+any logic, and are covered by hand-written fixtures.
 
 | # | Command | Args | Plan |
 |---:|---|---|---|
-| 1 | `equaln` | `vn` | |
+| 1 | `equaln` | `vn` | M1 |
 | 2 | `equalv` | `vv` | |
 | 3 | `lessn` | `vn` | |
 | 4 | `lessv` | `vv` | |
@@ -48,17 +65,17 @@ codes, not commands.
 | 17 | `center.posn` | `nnnnn` | |
 | 18 | `right.posn` | `nnnnn` | |
 
-`not` (`FD`) is also needed for M1.
-
 ## Actions
 
 2.936 has 175 action commands, numbered 0-174 (`00`-`AE`). Number 175
 (`AF`) is Apple IIgs only, and 176 and up are AGI3 only. Sierra's
 debugging name table covers only 169 entries, so later names are the
 community's. Argument letters: `n` number, `v` variable, `s` string.
-Names and argument signatures were cross-checked against the AGI Specs
-command reference and ScummVM's `opcodes.cpp` table (facts about the
-format only, no code; see LICENSE-PROVENANCE.md).
+Names and argument signatures were taken from ScummVM's `opcodes.cpp`
+table (facts about the format only, no code; see LICENSE-PROVENANCE.md).
+**They have not yet been checked entry by entry against the AGI Specs
+command reference.** That check is a milestone 1 task. The M1 entries
+are also confirmed by decoding the fixtures.
 
 Argument differences by version that matter to 2.936: `quit` takes 1
 argument (0 only in 2.089), and `print.at` / `print.at.v` take 4
@@ -164,9 +181,9 @@ argument (0 only in 2.089), and `print.at` / `print.at.v` take 4
 | 95 | 5F | `put` | `nn` |  |
 | 96 | 60 | `put.v` | `vv` |  |
 | 97 | 61 | `get.room.v` | `vv` |  |
-| 98 | 62 | `load.sound` | `n` |  |
-| 99 | 63 | `sound` | `nn` |  |
-| 100 | 64 | `stop.sound` | — |  |
+| 98 | 62 | `load.sound` | `n` | M1 (sound) |
+| 99 | 63 | `sound` | `nn` | M1 (sound) |
+| 100 | 64 | `stop.sound` | — | M1 (sound) |
 | 101 | 65 | `print` | `s` | M1 |
 | 102 | 66 | `print.v` | `v` |  |
 | 103 | 67 | `display` | `nns` |  |
