@@ -2,7 +2,7 @@
 
 A native 16-bit real-mode DOS interpreter for Sierra AGI v2 games,
 targeting the behaviour of interpreter 2.936, for 8088/8086 and NEC V20
-machines with EGA. It is a separate utility project for eventual
+machines with EGA and a PC speaker. It is a separate utility project for eventual
 inclusion in GR-DOS
 ([#2](https://github.com/gr-dos/agi16/issues/2)), not
 part of the kernel repository.
@@ -22,7 +22,7 @@ any code that was not written for this project.
 ## Usage
 
     agi16 [DIR]        run the AGI v2 game in DIR (default: current directory)
-    agi16 --info       show the detected video mode and whether EGA is present
+    agi16 --info       show the memory, DOS version, video mode and whether EGA is present
     agi16 --help       show help (also -h, -?)
     agi16 --version    show version
 
@@ -32,7 +32,8 @@ no EGA or VGA adapter is present.
 ## Building and testing
 
     make         # builds agi16.exe
-    make test    # runs the test suite under DOSBox-X (EGA and CGA machines)
+    make check   # checks the fixture baseline (host only, needs python3)
+    make test    # size gate, then the DOSBox-X suite (EGA, CGA and minimum machines)
     make clean
 
 `make` needs `curl`, `unzip`, `sha256sum`, `xz`, `git`, a host C
@@ -51,8 +52,9 @@ To build against a local libc16 checkout instead, use
 agi16 uses the **large** memory model (`wcc -ml`, libc16's
 `LIBC16L.LIB`; [docs/MEMORY.md](docs/MEMORY.md)). C goes through Open
 Watcom, and assembly modules (`src/*.asm`) through JWasm with
-`-D__LARGE__`. Hot paths will be written in assembly, using
-`src/video.asm` as the pattern.
+`-D__LARGE__`. Every module is written in C first. A hot path moves to
+assembly only when measurement shows it is needed, using `src/video.asm`
+as the pattern, and it must produce the same test output as the C version.
 
 ## Conventions
 
@@ -93,6 +95,10 @@ There are two differences:
   pinned toolchain
 - `VERSION`: the version, compiled in and printed by `--version`
 - `tests/run.sh`: the test suite, run under DOSBox-X by `make test`
+- `tests/fixtures/`: the pinned Questive games, with their provenance,
+  checksums and the command report (`opcodes.tsv`)
+- `scripts/agi-opcodes`: lists the logic commands a game uses (for
+  `opcodes.tsv`)
 - `.github/workflows/ci.yml`: build and test on PRs and pushes to `main`
 - `.github/workflows/release.yml`: tag and release when `VERSION` changes
 

@@ -12,7 +12,11 @@
 #
 # Steps 1-19 run on DOSBox-X's default machine (SVGA, so EGA is
 # present); steps 20-29 run with machine=cga, where agi16 must find no
-# EGA (docs/HARDWARE.md).
+# EGA; steps 30-39 run on the advertised minimum (docs/HARDWARE.md): an
+# 8086 CPU (cputype=8086, which rejects later instructions) at roughly
+# XT speed, 256 KB of conventional memory and DOSBox-X's DOS reporting
+# version 2.11. That last one is only the reported version: a real
+# DOS 2.x kernel is a manual test.
 #
 # To add a test: add a step to the batch file for its machine (command,
 # then "call rc N") and the matching rc/expect/check lines below.
@@ -86,17 +90,30 @@ agi16 >o21.txt
 call rc 21
 EOS
 
-# dosbox MACHINE BATCH
+cat > min.bat <<'EOS'
+@echo off
+agi16 --info >o30.txt
+call rc 30
+agi16 --version >o31.txt
+call rc 31
+EOS
+
+# dosbox MACHINE BATCH [-set SETTING]...
 dosbox() {
+    machine=$1
+    batch=$2
+    shift 2
     SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 300 \
         "$DOSBOX" -defaultconf -silent -nogui -nomenu \
-        -set "cpu cycles=max" -set "dosbox machine=$1" \
+        -set "cpu cycles=max" -set "dosbox machine=$machine" "$@" \
         -c "mount c \"$work\"" -c "c:" \
-        -c "$2" -c "exit" >>dosbox.log 2>&1
+        -c "$batch" -c "exit" >>dosbox.log 2>&1
 }
 
 dosbox svga_s3 ega.bat
 dosbox cga cga.bat
+dosbox ega min.bat -set "cpu cputype=8086" -set "cpu cycles=300" \
+    -set "dosbox dos mem limit=256" -set "dos ver=2.11"
 
 # ------------------------------------------------------------------
 # checks
@@ -152,6 +169,8 @@ expect 5 < /dev/null
 # adapter detection: DOSBox-X starts in 80x25 colour text (mode 3)
 rc 6 0
 expect 6 <<'EOS'
+memory: 640 KB
+DOS: 5.00
 video mode: 3
 EGA: yes
 EOS
@@ -163,11 +182,26 @@ expect 7 < /dev/null
 # CGA: no EGA, so agi16 refuses to run
 rc 20 0
 expect 20 <<'EOS'
+memory: 640 KB
+DOS: 5.00
 video mode: 3
 EGA: no
 EOS
 rc 21 1
 expect 21 < /dev/null
+
+# the advertised minimum: 8086, 256 KB, DOS 2.11, EGA
+rc 30 0
+expect 30 <<'EOS'
+memory: 256 KB
+DOS: 2.11
+video mode: 3
+EGA: yes
+EOS
+rc 31 0
+expect 31 <<EOS
+agi16 (agi16) $(cat "$top/VERSION")
+EOS
 
 # ------------------------------------------------------------------
 
