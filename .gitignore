@@ -4,3 +4,5 @@
 *.exe
 *.map
 /build/
+__pycache__/
+*.pyc

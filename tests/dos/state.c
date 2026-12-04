@@ -9,6 +9,13 @@
  *                         16-paragraph block left allocated)
  *     state /restore      undo /break: mode 3, the BIOS PIT rate,
  *                         speaker off, the leaked block freed
+ *     state /ticks:N      print the state, giving up the PIT
+ *                         measurement after N passes (/ticks:0 always
+ *                         fails), so the tests can show that a failed
+ *                         measurement is rejected
+ *
+ * The exit status is 0, or 2 if the PIT measurement failed (the record
+ * then says "pit reload: failed"), or 1 for a bad argument.
  *
  * tests/run.sh runs it before and after each agi16 run, and requires the
  * two records to be identical. It is built with agi16's toolchain but is
@@ -16,6 +23,7 @@
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <dos.h>
 #include <libc16.h>
@@ -48,9 +56,9 @@ static unsigned long ticks(void)
 }
 
 /* Each wait gives up after this many passes, in case the ticks have
-   stopped: far more than a fast emulator makes in two ticks. A wait that
-   gives up reports a reload of 0, which never matches. */
-#define TICK_WAIT_MAX 100000000ul
+   stopped: far more than a fast emulator makes in two ticks. /ticks:N
+   changes it. */
+static unsigned long tick_wait_max = 100000000ul;
 
 static void put_hex(unsigned n, int digits)
 {
@@ -80,6 +88,7 @@ static void put_uint(unsigned long n)
  * 65,534 for a reload of 0 (65,536). Samples are some hundreds of counts
  * apart on a slow machine, so the result is rounded up to a multiple of
  * 1,024: 65,536 at the BIOS rate, 20,480 for agi16's 60 Hz (19,886).
+ * Returns 0 if a wait gave up.
  */
 static unsigned long pit_reload(void)
 {
@@ -88,7 +97,7 @@ static unsigned long pit_reload(void)
 
     start = ticks();
     for (n = 0; ticks() == start; n++)
-        if (n == TICK_WAIT_MAX)
+        if (n >= tick_wait_max)
             return 0;
     start = ticks();
     for (n = 0; ticks() - start < 2; n++) {
@@ -96,7 +105,7 @@ static unsigned long pit_reload(void)
 
         if (c > max)
             max = c;
-        if (n == TICK_WAIT_MAX)
+        if (n >= tick_wait_max)
             return 0;
     }
     return ((unsigned long)max + 1023) / 1024 * 1024;
@@ -161,8 +170,10 @@ static void free_leaks(void)
     }
 }
 
-static void print_state(void)
+/* Prints the record. Returns 0, or 2 if the PIT measurement failed. */
+static int print_state(void)
 {
+    unsigned long reload;
     unsigned i;
 
     fputs("video mode: ", stdout);
@@ -179,20 +190,30 @@ static void print_state(void)
         put_hex(FP_OFF(v), 4);
         fputs("\n", stdout);
     }
+    reload = pit_reload();
     fputs("pit reload: ", stdout);
-    put_uint(pit_reload());
+    if (reload != 0)
+        put_uint(reload);
+    else
+        fputs("failed", stdout);
     fputs("\nspeaker: ", stdout);
     put_uint(spk_get());
     fputs("\nfree memory: ", stdout);
     put_uint(free_paragraphs());
     fputs(" paragraphs\n", stdout);
+    return reload != 0 ? 0 : 2;
 }
 
 int main(int argc, char **argv)
 {
-    if (argc == 1) {
-        print_state();
-        return 0;
+    if (argc == 1)
+        return print_state();
+    if (argc == 2 && strnicmp(argv[1], "/ticks:", 7) == 0) {
+        char *end;
+
+        tick_wait_max = strtoul(argv[1] + 7, &end, 10);
+        if (*end == '\0' && end != argv[1] + 7)
+            return print_state();
     }
     if (argc == 2 && stricmp(argv[1], "/break:video") == 0) {
         vid_set_mode(0x0D);
@@ -217,7 +238,7 @@ int main(int argc, char **argv)
         free_leaks();
         return 0;
     }
-    fputs("usage: state [/break:video|/break:pit|/break:speaker|/break:memory|/restore]\n",
+    fputs("usage: state [/break:video|/break:pit|/break:speaker|/break:memory|/restore|/ticks:N]\n",
           stderr);
     return 1;
 }

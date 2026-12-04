@@ -21,7 +21,10 @@ import sys
 
 
 def load_make_fixtures():
-    """scripts/make-fixtures, for its WORDS.TOK encoder."""
+    """scripts/make-fixtures, for its WORDS.TOK encoder. No bytecode is
+    written for it: it has no .py name, and a cache beside it would only
+    be litter in the source tree."""
+    sys.dont_write_bytecode = True
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "make-fixtures")
     loader = importlib.machinery.SourceFileLoader("make_fixtures", path)

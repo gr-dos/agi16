@@ -5,10 +5,11 @@
 # Each DOSBox-X run executes one batch file holding its DOS-side steps,
 # and the results are checked on the host afterwards.  Each step N is
 # "call run N ARGS...": run.bat records the machine state with
-# tests/dos/state.exe in SNA.TXT, runs agi16 with ARGS, records its exit
-# status in RN.TXT and its standard output in ON.TXT, then records the
-# state again in SNB.TXT, which must be identical to SNA.TXT
-# (docs/ARCHITECTURE.md, "Machine-state harness").  DOS cannot redirect
+# tests/dos/state.exe in SNA.TXT (its exit status in RNA.TXT), runs agi16
+# with ARGS, records its exit status in RN.TXT and its standard output in
+# ON.TXT, then records the state again in SNB.TXT (RNB.TXT). Both records
+# must be complete and valid, and identical (docs/ARCHITECTURE.md,
+# "Machine-state harness").  DOS cannot redirect
 # standard error, so agi16's /errout puts diagnostics on standard output
 # where they are checked.  rc.bat uses goto rather than "if errorlevel N echo ... >file"
 # because the DOSBox-X shell opens the redirection even when the test is
@@ -94,9 +95,11 @@ EOS
 cat > run.bat <<'EOS'
 @echo off
 state >c:\s%1a.txt
+call rc %1a
 agi16 %2 %3 %4 %5 %6 %7 %8 %9 >c:\o%1.txt
 call rc %1
 state >c:\s%1b.txt
+call rc %1b
 EOS
 
 cat > ega.bat <<'EOS'
@@ -119,6 +122,11 @@ state /break:memory
 state >c:\x4b.txt
 state /restore
 state >c:\x5a.txt
+rem --- a failed PIT measurement, twice: identical, but never valid
+state /ticks:0 >c:\x6a.txt
+call rc x6a
+state /ticks:0 >c:\x6b.txt
+call rc x6b
 rem --- help and version
 call run 1 --help
 call run 2 -h
@@ -206,23 +214,89 @@ check() {
     if "$@"; then ok; else not_ok "$name"; fi
 }
 
+# status FILE: the exit status rc.bat recorded in FILE, or nothing
+status() {
+    tr -d ' \r' 2>/dev/null < "$1" | sed 's/^rc//'
+}
+
+# record_ok FILE: succeeds if FILE is a complete state record: exactly
+# the nine lines state.exe prints, in order, each in its format, with a
+# measured PIT reload (a multiple of 1,024 from 1,024 to 65,536, never
+# "failed"). Otherwise prints why.
+record_ok() {
+    tr -d '\r' 2>/dev/null < "$1" | awk -v file="$1" '
+        function bad(why) { print file ": " why; failed = 1; exit 1 }
+        { line[NR] = $0 }
+        END {
+            if (failed) exit 1
+            if (NR != 9) bad("has " NR " lines, not 9")
+            h = "[0-9A-F][0-9A-F][0-9A-F][0-9A-F]"
+            if (line[1] !~ /^video mode: [0-9]+$/) bad("line 1: " line[1])
+            split("08 09 1C 23 24", v, " ")
+            for (i = 1; i <= 5; i++)
+                if (line[i + 1] !~ ("^int " v[i] ": " h ":" h "$"))
+                    bad("line " i + 1 ": " line[i + 1])
+            if (line[7] !~ /^pit reload: [0-9]+$/) bad("line 7: " line[7])
+            r = substr(line[7], 13) + 0
+            if (r < 1024 || r > 65536 || r % 1024 != 0)
+                bad("line 7: " line[7])
+            if (line[8] !~ /^speaker: [0-3]$/) bad("line 8: " line[8])
+            if (line[9] !~ /^free memory: [0-9]+ paragraphs$/)
+                bad("line 9: " line[9])
+        }'
+}
+
+# states_ok BEFORE AFTER BEFORE-STATUS AFTER-STATUS: succeeds if state.exe
+# exited with 0 both times, both records are complete (record_ok), and
+# they are identical. Otherwise sets why.
+states_ok() {
+    why=
+    for f in "$3" "$4"; do
+        s=$(status "$f")
+        if [ "$s" != 0 ]; then
+            why="state.exe exited with ${s:-nothing recorded} ($f)"
+            return 1
+        fi
+    done
+    for f in "$1" "$2"; do
+        if ! out=$(record_ok "$f"); then
+            why="incomplete state record: $out"
+            return 1
+        fi
+    done
+    if ! cmp -s "$1" "$2"; then
+        why="machine state changed:
+$(diff "$1" "$2" | sed 's/^/    /')"
+        return 1
+    fi
+}
+
 # rc STEP EXPECTED-STATUS
 # Checks the exit status, and that the machine state after the step is
-# the same as before it.
+# valid and the same as before it.
 rc() {
-    got=$(tr -d ' \r' < "R$1.TXT" 2>/dev/null | sed 's/^rc//')
+    got=$(status "R$1.TXT")
     if [ "$got" = "$2" ]; then
         ok
     else
         not_ok "step $1: exit status ${got:-missing}, expected $2"
     fi
-    if [ ! -s "S$1A.TXT" ] || [ ! -s "S$1B.TXT" ]; then
-        not_ok "step $1: no machine state record"
-    elif cmp -s "S$1A.TXT" "S$1B.TXT"; then
+    if states_ok "S$1A.TXT" "S$1B.TXT" "R$1A.TXT" "R$1B.TXT"; then
         ok
     else
-        not_ok "step $1: machine state changed"
-        diff "S$1A.TXT" "S$1B.TXT" | sed 's/^/    /'
+        not_ok "step $1: $why"
+    fi
+}
+
+# rejects NAME BEFORE AFTER BEFORE-STATUS AFTER-STATUS: states_ok must
+# fail for these
+rejects() {
+    name=$1
+    shift
+    if states_ok "$@"; then
+        not_ok "harness: accepted $name"
+    else
+        ok
     fi
 }
 
@@ -230,7 +304,7 @@ rc() {
 # the PIT at 18.2 Hz, the speaker off
 baseline() {
     for want in 'video mode: 3' 'pit reload: 65536' 'speaker: 0'; do
-        if tr -d '\r' < "S$1A.TXT" 2>/dev/null | grep -qx "$want"; then
+        if tr -d '\r' 2>/dev/null < "S$1A.TXT" | grep -qx "$want"; then
             ok
         else
             not_ok "step $1: the state before it does not have '$want'"
@@ -258,13 +332,34 @@ breaks 3 'speaker'
 breaks 4 'free memory'
 # and /restore undid them all
 check "harness: /restore" cmp -s X1A.TXT X5A.TXT
+
+# A failed PIT measurement exits with 2 and says so, and identical failed
+# records are rejected, by their status and by their contents alone.
+# So are identical records that are truncated, malformed or from before
+# the measurement could fail. A good record against itself passes.
+echo rc0 > R0.TXT
+check "harness: state /ticks:0 exits with 2" [ "$(status RX6A.TXT)" = 2 ]
+check "harness: state /ticks:0 says so" grep -q '^pit reload: failed' X6A.TXT
+rejects "a failed measurement (status)" X6A.TXT X6B.TXT RX6A.TXT RX6B.TXT
+rejects "a failed measurement (contents)" X6A.TXT X6B.TXT R0.TXT R0.TXT
+tr -d '\r' < S1A.TXT | head -5 > T1.TXT
+rejects "a truncated record" T1.TXT T1.TXT R0.TXT R0.TXT
+tr -d '\r' < S1A.TXT | sed 's/^int 08: \(....\):/int 08: \1-/' > T2.TXT
+rejects "a malformed vector" T2.TXT T2.TXT R0.TXT R0.TXT
+tr -d '\r' < S1A.TXT | sed 's/^pit reload: .*/pit reload: 0/' > T3.TXT
+rejects "a PIT reload of 0" T3.TXT T3.TXT R0.TXT R0.TXT
+tr -d '\r' < S1A.TXT > T4.TXT
+echo extra >> T4.TXT
+rejects "an extra line" T4.TXT T4.TXT R0.TXT R0.TXT
+rejects "a missing record" T9.TXT T9.TXT R0.TXT R0.TXT
+check "harness: a good record passes" states_ok S1A.TXT S1A.TXT R0.TXT R0.TXT
 baseline 1
 baseline 20
 baseline 30
 
 # expect STEP < expected-lines; compares ON.TXT with CRs removed
 expect() {
-    tr -d '\r' < "O$1.TXT" 2>/dev/null > got.txt
+    tr -d '\r' 2>/dev/null < "O$1.TXT" > got.txt
     cat > want.txt
     if cmp -s got.txt want.txt; then
         ok
