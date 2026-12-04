@@ -245,6 +245,9 @@ SCAN_CASES = [
     ("lor", b"\xff\xfc\x07\x05\xff\x00\x00"),           # or not closed
     ("lnot", b"\xff\xfd\xff\x00\x00"),                 # not, then nothing
     ("lsaid", b"\xff\x0e\x05\x01\x00\xff"),             # said, 5 words
+    # said near the end of a 65,520-byte logic, claiming 255 words: its
+    # end (65,913) wraps in 16 bits
+    ("lbigsaid", b"\x00" * 65400 + b"\xff\x0e\xff" + b"\x00" * 117),
 ]
 RUN_CASES = [
     ("rdeep", b"\x16\x00"),                          # call(0), forever
@@ -252,6 +255,7 @@ RUN_CASES = [
     ("rnoimp", b"\x01\x01"),                         # increment(v1)
     ("rnolog", b"\x16\x05"),                         # call(5)
     ("robj", b"\x21\x14"),                           # animate.obj(o20)
+    ("rhas", F.IF(F.isset(5) + F.has(0), F.RETURN)),  # has, evaluated
 ]
 
 

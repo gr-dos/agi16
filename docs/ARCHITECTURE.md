@@ -219,9 +219,14 @@ data-error messages. An argument is shown with its letter from
 COVERAGE.md (`v10`, `f5`, `m1`, `o0`, `c1`), except plain numbers; a
 message argument is followed by its text in quotes. A condition is
 shown with its tests, `!` for not and `( || )` for an or, then
-`-> true` or `-> false`:
+`-> true` or `-> false`. Tests are evaluated only as far as needed: a
+false test outside an or makes the condition false, and a true test in
+an or makes the or true (the AGI Specs, "Logic resources", the if
+handler; to be confirmed against 2.936). The tests skipped are shown in
+square brackets and are not run:
 
     2 1:0000 if (isset(f5)) -> true
+    1 0:006A if ((isset(f5) || [has(i0)]) && equaln(v0,0)) -> true
     2 1:0006 print(m1) "Hello, World!" [pending]
     1 0:000D goto 0013
 

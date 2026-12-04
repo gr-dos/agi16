@@ -117,22 +117,25 @@ static void scan_fail(unsigned off, const char *what, unsigned n)
 }
 
 /* The offset after the arguments of a command at off with signature
-   args, or a data error if they run past the bytecode. */
+   args, or a data error if they run past the bytecode. The end is
+   worked out in 32 bits: a said near the end of a 64 KiB logic can
+   claim up to 512 bytes, which would wrap in 16. */
 static unsigned scan_args(unsigned off, const char *args)
 {
-    unsigned end;
+    unsigned long end;
 
     if (args[0] == '*') {               /* said: a count, then words */
-        if (off + 2 > scan_len)
-            scan_fail(off, "said's word count is past the end", 0xFFFFu);
-        end = off + 2 + 2u * scan_code[off + 1];
+        if ((unsigned long)off + 2 > scan_len)
+            scan_fail(off, "the arguments run past the end of the bytecode",
+                      0xFFFFu);
+        end = (unsigned long)off + 2 + 2ul * scan_code[off + 1];
     } else {
-        end = off + 1 + (unsigned)strlen(args);
+        end = (unsigned long)off + 1 + strlen(args);
     }
     if (end > scan_len)
         scan_fail(off, "the arguments run past the end of the bytecode",
                   0xFFFFu);
-    return end;
+    return (unsigned)end;
 }
 
 /* A jump at off to dest (which may be negative, or past the end). On the
@@ -394,8 +397,17 @@ static void check_args(unsigned lnum, unsigned off, const struct cmd *c,
         case 'i': limit = obj_items; what = "inventory item "; break;
         case 's': limit = STRINGS; what = "string "; break;
         case 'c': limit = CONTROLLERS; what = "controller "; break;
+        case 'n':
+        case 'v':
+        case 'f':
+        case 'w':
+            continue;               /* any byte is one */
         default:
-            continue;               /* n, v, f: any byte */
+            /* scripts/agitables.py allows no other letter */
+            logic_error(lnum, off);
+            err_str(c->name);
+            err_str(": unknown argument type in the command table");
+            err_end(EXIT_DATA);
         }
         if (*a >= limit) {
             logic_error(lnum, off);
@@ -435,8 +447,17 @@ static int test(unsigned lnum, unsigned off, unsigned char t,
     return 0;
 }
 
-/* Evaluates the condition at code[*pc] (its FF), leaving *pc after the
-   closing FF; traces it as "if (...)" when tracing. */
+/*
+ * Evaluates the condition at code[*pc] (its FF), leaving *pc after the
+ * closing FF; traces it as "if (...)" when tracing.
+ *
+ * Tests are evaluated left to right and only as far as needed (the AGI
+ * Specs, "Logic resources", the if handler): once a test outside an or
+ * is false the whole condition is false, and once a test inside an or is
+ * true the or is true. The tests after that are skipped over, not run;
+ * the trace shows them in square brackets. (To be confirmed against
+ * 2.936 by a fixture whose skipped test would have a visible effect.)
+ */
 static int condition(unsigned lnum, const unsigned char *code, unsigned *pc)
 {
     unsigned p = *pc + 1;
@@ -476,24 +497,33 @@ static int condition(unsigned lnum, const unsigned char *code, unsigned *pc)
             const struct cmd *c = &cmd_tests[b];
             unsigned n = c->args[0] == '*' ? 1 + 2u * code[p + 1]
                                           : (unsigned)strlen(c->args);
-            int v;
+            /* Needed unless the condition is already false, or this or
+               already true. */
+            int run = result && !(in_or && or_result);
 
             if (logic_trace) {
                 if (sep)
                     out_str(in_or ? " || " : " && ");
+                if (!run)
+                    out_str("[");
                 if (negate)
                     out_str("!");
                 trace_cmd(c, code + p + 1);
+                if (!run)
+                    out_str("]");
             }
-            v = test(lnum, p, b, code + p + 1);
-            if (negate)
-                v = !v;
+            if (run) {
+                int v = test(lnum, p, b, code + p + 1);
+
+                if (negate)
+                    v = !v;
+                if (in_or)
+                    or_result |= v;
+                else
+                    result &= v;
+            }
             negate = 0;
             sep = 1;
-            if (in_or)
-                or_result |= v;
-            else
-                result &= v;
             p += 1 + n;
         }
     }

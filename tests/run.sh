@@ -69,10 +69,11 @@ python3 -I "$top/scripts/make-malformed" bad "$top/tests/fixtures" . || exit 2
 malformed="nologdir dirlen novol diroff magic volbyte toobig trunc codelen
 msgtab msgnul objname wordoff objtab wmid wnum wzero wpad wprefix wlong
 wdigit lunkact lunktest largs lskip lmid lback lor lnot lsaid"
+# (steps 50-79 are full; lbigsaid is step 86, after the run failures)
 
 # Logics that pass the load-time scan but fail when run, in step order
 # from 80.
-runfail="rdeep rmsg rnoimp rnolog robj"
+runfail="rdeep rmsg rnoimp rnolog robj rhas"
 
 cat > rc.bat <<'EOS'
 @echo off
@@ -178,6 +179,7 @@ for case in $runfail; do
     printf 'call run %d /nogfx /cycles:2 /errout bad\\%s\n' "$step" "$case" >> ega.bat
     step=$((step + 1))
 done
+printf 'call run 86 /check /errout bad\\lbigsaid\n' >> ega.bat
 
 cat > cga.bat <<'EOS'
 @echo off
@@ -561,17 +563,19 @@ expect 47 <<'EOS'
 3 1:0030 return()
 3 0:001E return()
 EOS
-# scripts/make-fixtures' CONTROL: each branch sets its own variable
+# scripts/make-fixtures' CONTROL: each branch sets its own variable.
+# Tests in [brackets] were skipped by short-circuiting; has is not
+# implemented, so had it run, agi16 would have stopped (step 85, rhas)
 rc 48 0
 expect 48 <<'EOS'
-1 0:0000 if ((isset(f5) || isset(f6))) -> true
+1 0:0000 if ((isset(f5) || [isset(f6)])) -> true
 1 0:000A assignn(v50,1)
 1 0:000D goto 0013
 1 0:0013 if ((isset(f6) || equaln(v0,1))) -> false
 1 0:0024 assignn(v51,2)
 1 0:0027 if (!isset(f6) && (equaln(v0,9) || !isset(f7))) -> true
 1 0:0036 assignn(v52,1)
-1 0:0039 if (isset(f6) && (isset(f5))) -> false
+1 0:0039 if (isset(f6) && ([isset(f5)])) -> false
 1 0:0049 assignn(v53,2)
 1 0:004C if () -> true
 1 0:0050 assignn(v54,1)
@@ -579,7 +583,13 @@ expect 48 <<'EOS'
 1 0:005C goto 0056
 1 0:0056 assignn(v55,1)
 1 0:0059 goto 005F
-1 0:005F return()
+1 0:005F if (isset(f6) && [has(i0)]) -> false
+1 0:006A if ((isset(f5) || [has(i0)]) && equaln(v0,0)) -> true
+1 0:0077 assignn(v57,1)
+1 0:007A if (isset(f6) && ([has(i0)] || [isset(f5)])) -> false
+1 0:0089 if ((!isset(f5) || isset(f5))) -> true
+1 0:0094 assignn(v59,1)
+1 0:0097 return()
 EOS
 
 # malformed input: status 2, and the message naming the problem. The
@@ -633,6 +643,8 @@ EOS
     rmsg)     printf '%s\n' 'agi16: logic 0, offset 0x0000: message 3 does not exist' ;;
     rnoimp)   printf '%s\n' 'agi16: logic 0, offset 0x0000: action command increment is not implemented yet' ;;
     rnolog)   printf '%s\n' 'agi16: logic 5: not in LOGDIR' ;;
+    rhas)     printf '%s\n' 'agi16: logic 0, offset 0x0003: test command has is not implemented yet' ;;
+    lbigsaid) printf '%s\n' 'agi16: logic 0, offset 0xFF79: the arguments run past the end of the bytecode' ;;
     robj)     printf '%s\n' 'agi16: logic 0, offset 0x0000: animate.obj: object 20 does not exist' ;;
     wordoff)  printf '%s\n' 'agi16: bad\wordoff\WORDS.TOK: the offset of letter 0 is not within the file' ;;
     esac
@@ -653,6 +665,10 @@ $(malformed_expect "$case")
 EOS
     step=$((step + 1))
 done
+rc 86 2
+expect 86 <<EOS
+$(malformed_expect lbigsaid)
+EOS
 
 # CGA: no EGA, so agi16 refuses to run
 rc 20 0

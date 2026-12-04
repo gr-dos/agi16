@@ -13,8 +13,9 @@ docs/COVERAGE.md.
     big     a logic of 65,530 bytes (RES_MAX), so that the peak heap use
             of /check passes 64 KiB
     control conditions with or, not and an empty condition, else
-            branches taken and skipped, and gotos forward and back
-            (CONTROL), traced by /nogfx /trace
+            branches taken and skipped, gotos forward and back, and
+            tests skipped by short-circuiting (CONTROL), traced by
+            /nogfx /trace
 
 This is a host-side test tool. It is not part of agi16.exe.
 """
@@ -68,6 +69,10 @@ def equaln(v, n):
     return bytes([0x01, v, n])
 
 
+def has(i):
+    return bytes([0x09, i])
+
+
 def NOT(test):
     return b"\xfd" + test
 
@@ -110,6 +115,15 @@ CONTROL = (
     + goto(6)                           # to the second goto
     + assignn(55, 1) + goto(3)          # reached by going back; to the end
     + goto(-9)                          # back to assignn(55, 1)
+    # Short-circuits: has is not implemented yet, so evaluating it would
+    # stop agi16. A false test outside an or ends the condition ...
+    + IF(isset(6) + has(0), assignn(56, 1))
+    # ... a true test in an or ends the or ...
+    + IF(OR(isset(5), has(0)) + equaln(0, 0), assignn(57, 1))
+    # ... and a false condition skips a whole or after it
+    + IF(isset(6) + OR(has(0), isset(5)), assignn(58, 1))
+    # but a false test in an or goes on to the next
+    + IF(OR(NOT(isset(5)), isset(5)), assignn(59, 1))
     + RETURN
 )
 

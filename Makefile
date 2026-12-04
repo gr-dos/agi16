@@ -92,7 +92,8 @@ test: agi16.exe build/state.exe
 FIXTURES := hello room ego world
 
 # It also checks that src/cmdtab.c is what scripts/gen-cmdtab makes of
-# docs/COVERAGE.md, and that only src/dosio.c does file I/O, so that every DOS
+# docs/COVERAGE.md, that bad command tables are rejected
+# (tests/host/tables.sh), and that only src/dosio.c does file I/O, so that every DOS
 # file call is checked for critical errors (docs/HARDWARE.md).
 FILE_IO := \b(_dos_(open|creat|read|write|close)|fopen|freopen|open|creat|read|write|lseek|close|remove|unlink|rename|chsize)[[:space:]]*\(
 
@@ -101,6 +102,7 @@ check:
 	  || { echo "file I/O outside src/dosio.c (docs/HARDWARE.md, \"Critical errors\")" >&2; exit 1; }
 	python3 -I scripts/gen-cmdtab docs/COVERAGE.md | diff -u src/cmdtab.c - \
 	  || { echo "src/cmdtab.c is out of date: make cmdtab" >&2; exit 1; }
+	sh tests/host/tables.sh
 	cd tests/fixtures && sha256sum --quiet -c SHA256SUMS
 	python3 -I scripts/agi-opcodes $(addprefix tests/fixtures/,$(FIXTURES)) \
 	  | diff -u tests/fixtures/opcodes.tsv -
