@@ -15,12 +15,15 @@
 
 /*
  * What agi16 has changed in the machine, one bit each, set by the module
- * that changes it and cleared by machine_restore() once it is undone. The
- * timer, video and speaker bits arrive with those modules
- * (docs/MILESTONE-1.md). The INT 23h and INT 24h vectors need no bit:
- * DOS restores both from the PSP when agi16 exits.
+ * that changes it, in the order of docs/HARDWARE.md ("Installation and
+ * restoration"), and cleared once it is undone. The video and speaker
+ * bits arrive with those modules. The INT 23h and INT 24h vectors need
+ * no bit: DOS restores both from the PSP when agi16 exits.
  */
 extern unsigned machine_changed;
+
+#define MC_INT8   0x0001        /* the INT 8 vector (timer.c) */
+#define MC_PIT    0x0002        /* PIT channel 0's rate (timer.c) */
 
 /* Undoes everything in machine_changed. Safe to call more than once. */
 void machine_restore(void);

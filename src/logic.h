@@ -19,10 +19,18 @@ void logic_scan(unsigned num, const unsigned char *res, unsigned len);
 /* Print each command as it runs (/trace). */
 extern int logic_trace;
 
+/* Run cycles back to back, ignoring v10 (/fast). */
+extern int logic_fast;
+
+/* At the end of the run, print the cycles run, the timer ticks and the
+   BIOS ticks that passed (/stats). */
+extern int logic_stats;
+
 /*
- * Runs the game without video (/nogfx): logic 0 once per cycle, cycles
- * back to back. Stops with status 0 after max_cycles cycles (0: no
- * limit) or at quit. The commands of modules not written yet (pictures,
+ * Runs the game without video (/nogfx): installs the 60 Hz timer, then
+ * runs logic 0 once per cycle, each cycle starting v10 twentieths of a
+ * second after the last (back to back with /fast). Stops with status 0
+ * after max_cycles cycles (0: no limit) or at quit. The commands of modules not written yet (pictures,
  * objects, text, input, sound) are traced and otherwise skipped.
  */
 void logic_run_nogfx(unsigned long max_cycles);

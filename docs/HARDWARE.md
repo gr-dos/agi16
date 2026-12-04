@@ -176,10 +176,12 @@ interpreter cycle (`v10`, in twentieths of a second) and the sound notes
 - **Rate.** Channel 0 is set to mode 2 with divisor **19,886**, which is
   60.001 Hz. Every third tick is a twentieth of a second.
 - **BIOS chaining.** The handler adds the divisor it programmed (19,886)
-  to a 32-bit accumulator. When that reaches 65,536 (one BIOS tick), it
-  subtracts 65,536 and chains to the previous INT 8 handler. On average
-  that is 18.2 Hz, so the BIOS time of day and the diskette motor
-  timeout stay correct.
+  to a 16-bit accumulator of PIT counts. When the addition carries, 65,536
+  counts (one BIOS tick) have passed, and it chains to the previous INT 8
+  handler; the carry is the subtraction of 65,536. On average that is
+  18.2 Hz, so the BIOS time of day and the diskette motor timeout stay
+  correct. The tests check it: over a run, the BIOS tick count advances
+  by agi16's ticks × 19,886 / 65,536, to within one.
 - **EOI ownership.** Exactly one EOI is sent for each IRQ 0. When the
   handler chains, the previous handler sends it. When it does not chain,
   agi16's handler sends a non-specific EOI (`out 20h,20h`) before
@@ -187,7 +189,9 @@ interpreter cycle (`v10`, in twentieths of a second) and the sound notes
 - **Registers.** The handler saves every register it uses, including
   `DS`, loads `DS` itself from a word in its code segment, and restores
   everything before `iret` or chaining. It runs on the interrupted
-  program's stack and uses at most 32 bytes of it.
+  program's stack and uses at most 32 bytes of it (4 now, for `AX` and
+  `DS`, besides the interrupt's own 6). It is `src/int8.asm`;
+  `src/timer.c` installs and restores it.
 - **No DOS or BIOS calls in the handler**, except chaining to the
   previous INT 8. The handler only updates counters, the sound state and
   PIT channel 2.
@@ -204,7 +208,10 @@ interpreter cycle (`v10`, in twentieths of a second) and the sound notes
   4. the video mode.
 
   `machine_restore()` undoes only the recorded steps, in reverse order,
-  and is idempotent. It is called on every orderly exit path:
+  and is idempotent. The PIT goes back to mode 3 with a divisor of
+  65,536, as the BIOS sets it. It is called on every orderly exit path,
+  and is also registered with `atexit`, so that an exit path that
+  forgets it still cannot leave INT 8 pointing into freed memory:
   - a normal quit;
   - a usage error after installation;
   - a data error, or out of memory;

@@ -56,6 +56,8 @@ static void usage(FILE *fp)
         "  /nogfx         run the game without video (logic only, for now)\n"
         "  /cycles:N      stop with status 0 after N interpreter cycles\n"
         "  /trace         print each logic command as it runs\n"
+        "  /fast          run cycles back to back, ignoring the game's delay\n"
+        "  /stats         at the end, print the cycles run and the ticks passed\n"
         "  /errout        write diagnostics to standard output\n"
         "  /int24test     test the critical-error handler, and exit\n"
         "  /fault:read:N  make the Nth file read meet a critical error\n", fp);
@@ -166,6 +168,10 @@ int main(int argc, char **argv)
             nogfx = 1;
         } else if (stricmp(a, "/trace") == 0) {
             logic_trace = 1;
+        } else if (stricmp(a, "/fast") == 0) {
+            logic_fast = 1;
+        } else if (stricmp(a, "/stats") == 0) {
+            logic_stats = 1;
         } else if (strnicmp(a, "/cycles:", 8) == 0) {
             char *end;
 

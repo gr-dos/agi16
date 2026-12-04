@@ -167,6 +167,9 @@ rem --- the logic interpreter without video, traced
 call run 46 /nogfx /cycles:2 /trace hello
 call run 47 /nogfx /cycles:3 /trace world
 call run 48 /nogfx /cycles:1 /trace control
+rem --- the 60 Hz timer: 31 cycles at v10 = 2, then back to back
+call run 49 /nogfx /cycles:31 /stats world
+call run 87 /nogfx /cycles:31 /stats /fast world
 rem --- malformed input
 EOS
 step=50
@@ -199,6 +202,7 @@ call run 33 /check /errout /fault:read:8 hello
 rem --- the largest fixture in 256 KB on an 8086
 call run 34 /check world
 call run 35 /nogfx /cycles:3 world
+call run 36 /nogfx /cycles:31 /stats world
 EOS
 
 # dosbox MACHINE BATCH [-set SETTING]...
@@ -592,6 +596,41 @@ expect 48 <<'EOS'
 1 0:0097 return()
 EOS
 
+# timing STEP CYCLES MIN-TICKS MAX-TICKS: a /stats record (docs/HARDWARE.md,
+# "Timer interrupt contract"). The cycles all ran; the timer ticked at
+# 60 Hz, so the ticks are within the range; and the handler chained to
+# the BIOS once per 65,536 PIT counts, so the BIOS clock advanced by
+# ticks x 19,886 / 65,536, give or take one for where the two reads fell.
+timing() {
+    tr -d '\r' 2>/dev/null < "O$1.TXT" | awk -v cycles="$2" -v lo="$3" -v hi="$4" '
+        /^cycles: / { c = $2 }
+        /^ticks: / { t = $2 }
+        /^bios ticks: / { b = $3 }
+        END {
+            if (c != cycles) { print "cycles " c ", expected " cycles; exit 1 }
+            if (t == "" || t < lo || t > hi) {
+                print "ticks " t ", expected " lo "-" hi; exit 1
+            }
+            want = int(t * 19886 / 65536)
+            if (b == "" || b < want - 1 || b > want + 1) {
+                print "bios ticks " b ", expected " want " (+-1)"; exit 1
+            }
+        }'
+}
+
+# timing_check STEP CYCLES MIN-TICKS MAX-TICKS
+timing_check() {
+    if out=$(timing "$@"); then ok; else not_ok "step $1: $out"; fi
+}
+
+# v10 = 2 from cycle 1, so each of cycles 2-31 starts 6 ticks after the
+# one before: 180 ticks, and up to 3 more for the work itself
+rc 49 0
+timing_check 49 31 180 183
+# /fast ignores v10: far less than a tick a cycle
+rc 87 0
+timing_check 87 31 0 30
+
 # malformed input: status 2, and the message naming the problem. The
 # resources before the bad one are listed first.
 malformed_expect() {
@@ -721,6 +760,9 @@ $(world_check)
 EOS
 rc 35 0
 expect 35 < /dev/null
+# the same at XT speed: the 8086 at cycles=300 takes a few ticks more
+rc 36 0
+timing_check 36 31 180 189
 
 # ------------------------------------------------------------------
 

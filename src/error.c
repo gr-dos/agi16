@@ -7,6 +7,7 @@
 #include <libc16.h>
 
 #include "agi16.h"
+#include "timer.h"
 
 unsigned machine_changed;
 
@@ -14,8 +15,9 @@ static FILE *errfp;
 
 void machine_restore(void)
 {
-    /* Each module's bit is undone here, in the reverse order of
-       installation, as the timer, video and speaker modules arrive. */
+    /* In the reverse order of installation (docs/HARDWARE.md): the video
+       mode and the speaker, when those modules arrive, then the timer. */
+    timer_restore();
     machine_changed = 0;
 }
 
