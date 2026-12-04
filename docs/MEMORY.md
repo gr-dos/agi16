@@ -78,8 +78,10 @@ temporary allocations, and the resource heap.
 | Logic call stack and parser scratch | ~512 | the call depth limit is in ARCHITECTURE.md |
 | Cel row buffer | 160 | one decoded row of a cel, for drawing mirrored cels |
 | Text: message formatting buffer | ~1,024 | `%` substitutions, wrapping |
+| `OBJECT`, decrypted | file size | the item names, for the inventory (8 bytes in the fixtures) |
+| `WORDS.TOK`, as read | file size | already indexed by letter, so it is kept as it is for `said` (53 bytes in the fixtures, a few KB in Sierra games) |
 
-Fixed total, with 16 objects: about **112,100 bytes with 64 KB of code**,
+Fixed total, with 16 objects and not counting `OBJECT` and `WORDS.TOK`: about **112,100 bytes with 64 KB of code**,
 or **86,500 with 40 KB**.
 
 ### Peak temporary (allocated and freed within one operation)
@@ -87,8 +89,9 @@ or **86,500 with 40 KB**.
 | Item | Bytes | Notes |
 |---|---:|---|
 | Picture resource during `draw.pic` / `overlay.pic` | ≤ its length | freed by the game's `discard.pic` |
-| `WORDS.TOK` parsing at start-up | ≤ file size | the parsed form is kept, the file buffer freed |
-| File read buffer | 512 | |
+
+Files and resources are read straight into their own blocks, so there is
+no separate read buffer.
 
 No text-window save buffer is needed. Windows are drawn only to video
 memory and are erased by blitting the composited buffer back (see

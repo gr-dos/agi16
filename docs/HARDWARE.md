@@ -223,9 +223,11 @@ invalid data in the buffer. agi16 therefore does not trust a DOS result
 after a critical error, on any version.
 
 - **The handler** makes no DOS calls at all. (Inside INT 24h, DOS 2.x
-  allows only functions 01h-0Ch.) It addresses its data through `CS`,
-  and stores the error code (`DI`), the `AH` flags and the device in a
-  `crit_error` record, setting `crit_error.pending`. Then it returns:
+  allows only functions 01h-0Ch.) It is installed with libc16's
+  `_harderr`, whose thunk calls it on a stack of its own with `DS` set
+  to `DGROUP`. It stores the error code (`DI`), the `AH` flags and the
+  drive in a `crit` record in `dosio.c`, setting `crit.pending`. Then it
+  returns:
   - DOS 3.0 and later: **Fail** (AL=3), so DOS also reports an error;
   - DOS 2.x: **Ignore** (AL=0). DOS returns to agi16 normally, its
     internal state is consistent, and the result is not trusted.
@@ -239,9 +241,9 @@ after a critical error, on any version.
   `dosio.c`. That module clears `crit_error.pending` before each DOS
   call. Afterwards, if `pending` is set, the call has failed, **whatever
   DOS returned**: the buffer is discarded, and the error is reported as
-  a data error naming the file and the critical error code. CI checks
-  that nothing outside `dosio.c` calls libc16's file functions, or
-  `int 21h`, for file I/O.
+  a data error naming the file and the critical error code. `make check`
+  fails if a C file other than `dosio.c` calls a libc16 file function.
+  Assembly modules do no file I/O.
 - **Terminating.** The data-error path runs after DOS has returned,
   outside INT 24h, so it may use DOS freely. It calls `machine_restore()`
   (timer, vectors, video, speaker), prints the message, and exits with

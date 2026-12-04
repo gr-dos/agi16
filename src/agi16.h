@@ -1,0 +1,48 @@
+/*
+ * agi16.h - exit statuses, fatal errors and machine restoration
+ * (docs/ARCHITECTURE.md, "Malformed input"; docs/HARDWARE.md)
+ */
+
+#ifndef AGI16_AGI16_H
+#define AGI16_AGI16_H
+
+/* Exit statuses (docs/ARCHITECTURE.md) */
+#define EXIT_OK      0      /* the game quit normally */
+#define EXIT_USAGE   1      /* a usage error, or no EGA: nothing changed */
+#define EXIT_DATA    2      /* a data error, including critical errors */
+#define EXIT_NOMEM   3      /* out of memory */
+#define EXIT_BREAK   4      /* stopped with Ctrl-Break */
+
+/*
+ * What agi16 has changed in the machine, one bit each, set by the module
+ * that changes it and cleared by machine_restore() once it is undone. The
+ * timer, video and speaker bits arrive with those modules
+ * (docs/MILESTONE-1.md). The INT 23h and INT 24h vectors need no bit:
+ * DOS restores both from the PSP when agi16 exits.
+ */
+extern unsigned machine_changed;
+
+/* Undoes everything in machine_changed. Safe to call more than once. */
+void machine_restore(void);
+
+/*
+ * A fatal error, written as "agi16: " followed by the pieces, then a
+ * newline. err_begin() calls machine_restore() first, so the message
+ * appears in the user's text mode. err_end() exits with the status.
+ *
+ *     err_begin();
+ *     err_str(path); err_str(": not an AGI directory file");
+ *     err_end(EXIT_DATA);
+ */
+void err_begin(void);
+void err_str(const char *s);
+void err_uint(unsigned long n);
+void err_hex(unsigned long n, int digits);      /* "0x" and digits */
+void err_end(int status);
+#pragma aux err_end aborts;
+
+/* Write diagnostics to standard output instead of standard error, for
+   the DOS tests (/errout), which cannot redirect standard error. */
+void err_to_stdout(void);
+
+#endif

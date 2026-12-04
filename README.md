@@ -8,8 +8,9 @@ inclusion in GR-DOS
 part of the kernel repository.
 
 **Status:** milestone 1, in progress
-([docs/MILESTONE-1.md](docs/MILESTONE-1.md)). The build, the test suite
-and adapter detection work. The interpreter itself is not written yet.
+([docs/MILESTONE-1.md](docs/MILESTONE-1.md)). The build, the test suite,
+adapter detection, and loading and checking a game's files work
+(`agi16 /check DIR`). The interpreter itself is not written yet.
 
 agi16 is an independent implementation. NAGI is consulted as a technical
 reference, not ported. Sarien and ScummVM (GPL) are not used as sources.
@@ -26,8 +27,11 @@ any code that was not written for this project.
     agi16 --help       show help (also -h, -?)
     agi16 --version    show version
 
-The exit code is 0 on success and 1 for a bad option or operand, or when
-no EGA or VGA adapter is present.
+The exit code is 0 on success; 1 for a bad option or operand, or when no
+EGA or VGA adapter is present; 2 for bad game data, or a disk error
+reading it; 3 when memory runs out; and 4 after Ctrl-Break
+([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). The test switches
+(`/check` and others) are listed by `--help` and in ARCHITECTURE.md.
 
 ## Building and testing
 
@@ -88,8 +92,13 @@ There are two differences:
 
 ## Files
 
-- `src/agi16.c`: the program (command line, start-up)
+- `src/agi16.c`: the program (command line, test switches, start-up)
+- `src/error.c`, `src/agi16.h`: exit statuses, fatal errors, `machine_restore()`
+- `src/dosio.c`: the only file I/O, and the critical-error (INT 24h) handler
+- `src/heap.c`: the resource heap, with accounting
+- `src/res.c`: the directory, volume, `OBJECT` and `WORDS.TOK` files, and resource loading with its checks
 - `src/video.asm`, `src/video.h`: display adapter detection (JWasm)
+- `src/int21cnt.asm`: counts DOS calls, for `/int24test` (JWasm)
 - `Makefile`: the build (`make`, `make test`, `make clean`)
 - `scripts/fetch-libc16`, `scripts/fetch-jwasm`, `patches/jwasm/`: the
   pinned toolchain
@@ -99,6 +108,9 @@ There are two differences:
   checksums and the command report (`opcodes.tsv`)
 - `scripts/agi-opcodes`: lists the logic commands a game uses (for
   `opcodes.tsv`)
+- `scripts/make-fixtures`: builds the hand-written fixture games
+- `scripts/make-malformed`: makes the corrupted fixtures for the
+  malformed-input tests
 - `.github/workflows/ci.yml`: build and test on PRs and pushes to `main`
 - `.github/workflows/release.yml`: tag and release when `VERSION` changes
 

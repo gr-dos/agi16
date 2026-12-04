@@ -129,7 +129,8 @@ loads is checked then.
 | Picture | every command known; arguments complete; coordinates are clamped to 159 × 167, so nothing is written outside the buffer (2.936's handling of out-of-range values is to be observed); the fill uses its fixed span stack | while drawing |
 | View | loop and cel offsets within the resource; cel width 1-160 and height 1-168; each RLE row stays within the cel width and the resource; a mirrored cel's source loop exists | load |
 | Sound | the four voice offsets within the resource; every voice ends with `FF FF` within the resource | load |
-| `OBJECT`, `WORDS.TOK` | every offset and string within the file | start-up |
+| `OBJECT` | the item table within the file; every name in the name area (not the item table) and NUL-terminated within the file | start-up |
+| `WORDS.TOK` | every word decoded: within the file, at most 64 characters, starting with a letter, sharing no more characters than the word before; each letter's offset is the start of that letter's first word, the letters in order | start-up |
 
 A failed check is a **data error**. agi16 calls `machine_restore()`,
 which restores the video mode, the timer, the vectors and the speaker,
@@ -200,6 +201,8 @@ agi16 has test-only switches that produce explicit, documented outputs.
 | `/capture:FILE` | the framebuffer capture file. Written at each `capture` line, and at exit before the mode is restored |
 | `/fast` | ignore `v10` and run cycles back to back; the sound and timer still run |
 | `/nogfx` | run without setting a video mode (core-only tests) |
+| `/check` | load every resource in the directory files, with all the load-time checks, list each with its length, then the `OBJECT` and `WORDS.TOK` counts and the peak heap use, and exit. It sets no video mode, so it needs no EGA |
+| `/errout` | write diagnostics to standard output instead of standard error, because the DOS test batches cannot redirect standard error |
 | `/int24test` | call the INT 24h handler as DOS would, and report what it returned and recorded (HARDWARE.md, "Critical errors") |
 | `/fault:read:N` | make the Nth DOS read behave as after an ignored critical error: reported success, garbage data, and the error record set |
 

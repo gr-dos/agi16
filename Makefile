@@ -73,7 +73,13 @@ test: agi16.exe
 # the command report regenerates identically.
 FIXTURES := hello room ego world
 
+# It also checks that only src/dosio.c does file I/O, so that every DOS
+# file call is checked for critical errors (docs/HARDWARE.md).
+FILE_IO := \b(_dos_(open|creat|read|write|close)|fopen|freopen|open|creat|read|write|lseek|close|remove|unlink|rename|chsize)[[:space:]]*\(
+
 check:
+	@! grep -nE '$(FILE_IO)' $(filter-out src/dosio.c,$(wildcard src/*.c)) \
+	  || { echo "file I/O outside src/dosio.c (docs/HARDWARE.md, \"Critical errors\")" >&2; exit 1; }
 	cd tests/fixtures && sha256sum --quiet -c SHA256SUMS
 	python3 -I scripts/agi-opcodes $(addprefix tests/fixtures/,$(FIXTURES)) \
 	  | diff -u tests/fixtures/opcodes.tsv -

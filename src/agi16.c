@@ -5,16 +5,21 @@
  * AGI 2.936 (docs/). Built with Open Watcom (large model), JWasm and
  * libc16.
  *
- * This is the milestone 1 skeleton: it handles the command line and
- * checks for the EGA adapter that milestone 1 requires. The interpreter
- * itself is not written yet (docs/MILESTONE-1.md).
+ * Milestone 1 is in progress (docs/MILESTONE-1.md): agi16 reads and
+ * checks a game's files and resources, but does not run it yet.
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <dos.h>
 #include <libc16.h>
 
+#include "agi16.h"
+#include "dosio.h"
+#include "heap.h"
+#include "res.h"
 #include "video.h"
 
 #ifndef VERSION
@@ -43,12 +48,18 @@ static void usage(FILE *fp)
         "\n"
         "      --info     show the memory, DOS version and display adapter, and exit\n"
         "  -h, --help     display this help and exit\n"
-        "      --version  output version information and exit\n", fp);
+        "      --version  output version information and exit\n"
+        "\n"
+        "Test switches (docs/ARCHITECTURE.md):\n"
+        "  /check         load and check every resource, list them, and exit\n"
+        "  /errout        write diagnostics to standard output\n"
+        "  /int24test     test the critical-error handler, and exit\n"
+        "  /fault:read:N  make the Nth file read meet a critical error\n", fp);
 }
 
-static void put_uint(unsigned n, FILE *fp)
+static void put_uint(unsigned long n, FILE *fp)
 {
-    char buf[8];
+    char buf[12];
 
     fputs(libc16_ultoa(n, buf, 10), fp);
 }
@@ -77,9 +88,56 @@ static void info(void)
     fputs("\n", stdout);
 }
 
+/* Ctrl-Break, from INT 23h through libc16's SIGINT. DOS can be called
+   here, so the exit is the usual one. */
+static void __cdecl on_break(int sig)
+{
+    (void)sig;
+    err_begin();
+    err_str("stopped by Ctrl-Break");
+    err_end(EXIT_BREAK);
+}
+
+/* /check: load every resource in turn, and list them with their sizes,
+   then the OBJECT and WORDS.TOK counts and the heap's peak use. */
+static void check_all(void)
+{
+    int kind;
+
+    for (kind = 0; kind < RES_KINDS; kind++) {
+        unsigned num;
+
+        for (num = 0; num < res_count(kind); num++) {
+            unsigned char *p;
+            unsigned len;
+
+            if (!res_exists(kind, num))
+                continue;
+            p = res_load(kind, num, &len);
+            fputs(res_kind_name(kind), stdout);
+            fputs(" ", stdout);
+            put_uint(num, stdout);
+            fputs(": ", stdout);
+            put_uint(len, stdout);
+            fputs(" bytes\n", stdout);
+            res_free(p, len);
+        }
+    }
+    fputs("objects: ", stdout);
+    put_uint(obj_items, stdout);
+    fputs(", animated: ", stdout);
+    put_uint(obj_max_animated, stdout);
+    fputs("\nwords: ", stdout);
+    put_uint(words_count, stdout);
+    fputs("\nheap peak: ", stdout);
+    put_uint(heap_peak, stdout);
+    fputs(" bytes\n", stdout);
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = NULL;
+    int check = 0, int24test = 0;
     int i;
 
     for (i = 1; i < argc; i++) {
@@ -88,28 +146,55 @@ int main(int argc, char **argv)
         if (strcmp(a, "--help") == 0 || strcmp(a, "-h") == 0 ||
             strcmp(a, "-?") == 0) {
             usage(stdout);
-            return 0;
+            return EXIT_OK;
         } else if (strcmp(a, "--version") == 0) {
             fputs("agi16 (agi16) " VERSION "\n", stdout);
-            return 0;
+            return EXIT_OK;
         } else if (strcmp(a, "--info") == 0) {
             info();
-            return 0;
-        } else if (a[0] == '-') {
+            return EXIT_OK;
+        } else if (stricmp(a, "/check") == 0) {
+            check = 1;
+        } else if (stricmp(a, "/errout") == 0) {
+            err_to_stdout();
+        } else if (stricmp(a, "/int24test") == 0) {
+            int24test = 1;
+        } else if (strnicmp(a, "/fault:read:", 12) == 0) {
+            char *end;
+            unsigned long n = strtoul(a + 12, &end, 10);
+
+            if (*end != '\0' || n == 0 || n > 65535u) {
+                bad_arg("bad fault count", a);
+                return EXIT_USAGE;
+            }
+            dosio_fault_read = (unsigned)n;
+        } else if (a[0] == '-' || a[0] == '/') {
             bad_arg("unrecognized option", a);
-            return 1;
+            return EXIT_USAGE;
         } else if (dir != NULL) {
             bad_arg("extra operand", a);
-            return 1;
+            return EXIT_USAGE;
         } else {
             dir = a;
         }
     }
 
+    dosio_init();
+    if (int24test)
+        dosio_int24test();
+    signal(SIGINT, on_break);
+
+    /* /check sets no video mode, so it needs no EGA. */
+    if (check) {
+        res_init(dir);
+        check_all();
+        return EXIT_OK;
+    }
     if (!vid_has_ega()) {
         fputs("agi16: an EGA or VGA adapter is required\n", stderr);
-        return 1;
+        return EXIT_USAGE;
     }
+    res_init(dir);
     fputs("agi16: the interpreter is not implemented yet\n", stderr);
-    return 1;
+    return EXIT_USAGE;
 }
