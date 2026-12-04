@@ -12,6 +12,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <dos.h>
 #include <libc16.h>
 
 #include "video.h"
@@ -40,7 +41,7 @@ static void usage(FILE *fp)
         "Usage: agi16 [OPTION]... [DIR]\n"
         "Run the Sierra AGI v2 game in DIR (default: the current directory).\n"
         "\n"
-        "      --info     show the detected display adapter and exit\n"
+        "      --info     show the memory, DOS version and display adapter, and exit\n"
         "  -h, --help     display this help and exit\n"
         "      --version  output version information and exit\n", fp);
 }
@@ -52,9 +53,24 @@ static void put_uint(unsigned n, FILE *fp)
     fputs(libc16_ultoa(n, buf, 10), fp);
 }
 
+/* Conventional memory in KB (INT 12h) and the DOS version (INT 21h
+   function 30h), so that tests can see the machine they ran on. */
 static void info(void)
 {
-    fputs("video mode: ", stdout);
+    union REGS r;
+
+    int86(0x12, &r, &r);
+    fputs("memory: ", stdout);
+    put_uint(r.x.ax, stdout);
+    fputs(" KB\nDOS: ", stdout);
+    r.h.ah = 0x30;
+    intdos(&r, &r);
+    put_uint(r.h.al, stdout);
+    fputs(".", stdout);
+    if (r.h.ah < 10)
+        fputs("0", stdout);
+    put_uint(r.h.ah, stdout);
+    fputs("\nvideo mode: ", stdout);
     put_uint((unsigned)vid_get_mode(), stdout);
     fputs("\nEGA: ", stdout);
     fputs(vid_has_ega() ? "yes" : "no", stdout);

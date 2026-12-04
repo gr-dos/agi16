@@ -1,0 +1,295 @@
+# Architecture
+
+## Modules
+
+| Module | Responsibility |
+|---|---|
+| `main` | command line (`--help`, `--version`, `--info`, test switches), start-up, exit statuses, `machine_restore()` (HARDWARE.md, "Timer interrupt contract") |
+| `res` | find the game files, read and validate the `*DIR` files, load resources from `VOL.x` (5-byte header `12 34`, volume, little-endian length), decrypt logic messages and `OBJECT` (XOR "Avis Durgan"), parse `WORDS.TOK`; validation at load time (below) |
+| `dosio` | the only gateway for DOS file I/O; checks the critical-error record after every call and never trusts a DOS result after a critical error (HARDWARE.md, "Critical errors") |
+| `heap` | `res_alloc` / `res_free` over libc16's far heap, with accounting and the `RES_MAX` limit (MEMORY.md) |
+| `logic` | bytecode interpreter: action dispatch table, conditions (`if`, `not`, `or`, `else`), `call` / `return` with a bounded depth, `new.room` |
+| `state` | variables, flags, strings, controllers, key map, special variables and flags (`v0` room, `v10` delay, `f5` new room, `f9` sound, ...) |
+| `pic` | picture interpreter: vector drawing, flood fill (with a fixed span stack), pens, drawing into the packed buffer |
+| `view` | view and cel decoding; mirrored cels are drawn by decoding each row into a 160-byte row buffer and drawing it reversed, so the resource is never modified |
+| `obj` | animated objects: placement (nearest good position), motion, cycling, priority, control lines, horizon, collision, update lists, saved backgrounds (below) |
+| `text` | message windows, `print` / `display`, the status line, the input line, `%` substitutions (Questive records the 2.936 quirks) |
+| `input` | keyboard via INT 16h, `set.key` controllers, parser (`said`) |
+| `gfx_ega` | set and restore the mode, blit a dirty rectangle, draw text, map colours. `gfx_cga` is a stretch goal |
+| `snd` | PC speaker, the first voice only, stepped by the timer interrupt; playback publishing, detaching and instance-tagged completion (HARDWARE.md, "Playback ownership and synchronisation") |
+| `timer` | INT 8 handler, PIT rate, tick counters, chaining to the BIOS (HARDWARE.md, "Timer interrupt contract") |
+| `save` | save, restore and restart (later milestone) |
+| `debug` | test-only switches: key scripts, dumps, framebuffer capture (below) |
+
+Every module, the blitters included, has a C reference implementation
+first. Assembly replaces C only on a measured hot path, and must produce
+identical logical dumps and framebuffer captures. That is checked by
+running the same tests on a build with the C version (the same idea as
+hello16's layout 3).
+
+## Main loop (one interpreter cycle)
+
+1. Wait until `v10` twentieths of a second have passed since the last
+   cycle.
+2. Consume a pending sound completion, and set the AGI flag if it
+   belongs to the current playback instance (HARDWARE.md).
+3. Poll the keyboard. Apply `set.key` controllers, and in player control
+   map the arrow keys to ego's direction. Feed the input line.
+4. Update ego's direction from player input or program control.
+5. Run logic 0 from the top. It calls room logics, and `new.room` ends
+   the cycle early.
+6. Move and animate objects. Check priority, control lines, the horizon
+   and blocks.
+7. Redraw changed objects (below) and blit the dirty rectangles.
+8. Clear the per-cycle flags.
+
+The exact order of the per-cycle side effects (which flags reset when,
+and when the `v` registers such as ego's edge and direction are updated)
+follows the AGI Specs. Each one is to be confirmed against 2.936 by a
+fixture test.
+
+## Compositing and buffer ownership
+
+**The packed buffer.** One far buffer of 160×168 bytes holds every game
+pixel. The low nibble is the visual colour and the high nibble is the
+priority-screen value.
+
+| Writer | Low nibble (visual) | High nibble (priority / control) |
+|---|---|---|
+| Picture drawing (`draw.pic`, `overlay.pic`) | yes | yes |
+| `add.to.pic` | yes (the cel) | yes (the cel's priority, plus the optional control box) |
+| Animated objects (cels) | **yes** | **never** |
+| Text windows, menus, the status and input lines | never: drawn only to video memory | never |
+
+Animated objects never write the priority nibble, so control lines
+(priority values 0-3) and the priority bands survive any amount of
+sprite drawing. Priority tests always read the picture's own values.
+
+**Saved backgrounds.** Before an object's cel is drawn, the bytes of its
+rectangle in the packed buffer are copied into that object's save area
+(width × height bytes, from the resource heap). Erasing writes them
+back. Whole bytes are saved: since objects never change the high nibble,
+restoring the whole byte restores the visual colour and leaves the
+priority unchanged.
+
+**Order and overlaps.**
+- Objects are kept in two lists, as in AGI: *updating* objects and
+  *stationary* ones (`stop.update`).
+- Each list is drawn in ascending priority order, then by ascending `y`,
+  and erased in exactly the reverse order. Saved backgrounds therefore
+  nest correctly however objects overlap.
+- Each cycle erases and redraws the updating list. The stationary list
+  is erased and redrawn only when one of its objects changes, or when an
+  updating object's old or new rectangle intersects a stationary
+  object's rectangle; in that case both lists are erased and redrawn in
+  order.
+- How 2.936 handles a stationary object and a moving one that overlap
+  with conflicting priorities is to be confirmed with a fixture, and
+  agi16 will match it.
+
+**Picture changes.** `draw.pic`, `overlay.pic` and `add.to.pic` first
+erase every object (both lists, in reverse order), then change the
+buffer, then redraw the objects. No saved background ever holds bytes
+from an older picture.
+
+**Pixel rule.** A cel pixel is drawn if it is not the cel's transparent
+colour, and the object's priority is at least the effective priority of
+that pixel. The effective priority is the high nibble, or, for a control
+value (0-3), the nearest priority band value below it. Lines 0-3 are
+resolved this way per the AGI Specs, and to be confirmed.
+
+**Dirty rectangles.** Each change records the union of an object's old
+and new rectangles. Before blitting, rectangles are widened to multiples
+of 4 AGI pixels in `x`, which is one EGA byte per plane (HARDWARE.md).
+Overlapping rectangles are merged. When there are more than 8, the whole
+game area is redrawn.
+
+**Text windows.** A window, message box or menu is drawn only to video
+memory, over the game area, and its rectangle is recorded. While it is
+open, game-area blits are clipped against it. Closing it blits the
+packed buffer back over its rectangle. No save buffer is needed.
+
+**Workspace** (MEMORY.md): the packed buffer (26,880 bytes), the blit
+table (512), the flood-fill span stack (4,096), the cel row buffer
+(160), and the saved backgrounds, which come from the heap.
+
+## Malformed input
+
+agi16 runs game data in real mode, with nothing to stop a bad offset
+corrupting memory. Every offset and length from a game file is therefore
+checked before it is used, and whatever can be checked when a resource
+loads is checked then.
+
+| Data | Checks | When |
+|---|---|---|
+| `*DIR` files | length a multiple of 3, at most 256 entries; volume file exists | start-up |
+| `VOL` entry | offset + 5 within the file; header `12 34`; volume byte matches; length ≤ `RES_MAX` (65,530) and within the file | load |
+| Logic | bytecode length ≤ resource; **a full scan of the bytecode**: every command known (COVERAGE.md), operands within the bytecode, every `if` / `else` / `goto` destination inside the bytecode, `or` and `not` well nested, `said` word counts within bounds; message table within the resource; every message NUL-terminated within the resource | load |
+| Logic, at run time | message numbers (including `print.v`) exist; object, view, picture, sound, string and controller numbers are in range; `call` depth ≤ 32 (2.936's real limit to be observed) | when executed |
+| Picture | every command known; arguments complete; coordinates are clamped to 159 × 167, so nothing is written outside the buffer (2.936's handling of out-of-range values is to be observed); the fill uses its fixed span stack | while drawing |
+| View | loop and cel offsets within the resource; cel width 1-160 and height 1-168; each RLE row stays within the cel width and the resource; a mirrored cel's source loop exists | load |
+| Sound | the four voice offsets within the resource; every voice ends with `FF FF` within the resource | load |
+| `OBJECT`, `WORDS.TOK` | every offset and string within the file | start-up |
+
+A failed check is a **data error**. agi16 calls `machine_restore()`,
+which restores the video mode, the timer, the vectors and the speaker,
+and then prints, for example:
+
+    agi16: logic 3, offset 0x01A7: unknown action command 201
+
+It then exits with status 2. It never continues with corrupt state.
+
+**Exit statuses**
+
+| Status | Meaning |
+|---|---|
+| 0 | the game quit normally |
+| 1 | a usage error, or no EGA (nothing was changed) |
+| 2 | a data error (above), including any file operation that hit a critical error (HARDWARE.md) |
+| 3 | out of memory |
+| 4 | stopped with Ctrl-Break |
+
+Malformed data is tested with a **malformed-fixture suite**: a host
+script derives corrupted copies of the good fixtures, for example a
+truncated `VOL`, a bad header, an oversized length, an unknown command,
+a branch out of range, an unterminated message, a bad cel offset, or an
+over-long RLE row. Each must exit with status 2 and the expected
+message, and the harness then confirms the machine state was restored
+(below).
+
+## Build and repository
+
+The repository is `gr-dos/agi16`, set up from the hello16 template
+(layout 1, C only), with JWasm assembly modules added in place of
+hello16's NASM `.COM`:
+
+    agi16/
+      Makefile            large model, libc16 LIBC16L, JWasm for src/*.asm
+      VERSION             0.00 until the first release (below)
+      src/*.c, src/*.h, src/*.asm
+      tests/run.sh        DOSBox-X suite (make test)
+      tests/fixtures/     the pinned Questive baseline, hand-written fixtures
+      tests/expect/       expected dumps and captures
+      scripts/            fetch-libc16, fetch-jwasm, agi-opcodes, fixture tools
+      patches/jwasm/      JWasm patches, copied from libc16
+      docs/
+
+**Versions:** these follow hello16's convention, with one addition.
+`VERSION` is `0.00` until milestone 1 is done, and the release workflow
+never releases `0.00`. Setting it to `0.01` in a PR releases the first
+version.
+
+Builds are reproducible: libc16, the Watcom snapshot and JWasm are
+pinned, the version is compiled in, and there are no timestamps in the
+output. `make check` verifies the fixture baseline, and `make test`
+enforces the executable size gate (MEMORY.md) and runs the DOSBox-X
+suite.
+
+## Test design
+
+A graphical real-mode program has to be tested by what it writes, so
+agi16 has test-only switches that produce explicit, documented outputs.
+
+### Switches
+
+| Switch | Effect |
+|---|---|
+| `/keys:FILE` | read keystrokes from a script instead of the keyboard. Each line is a cycle number and an action: a key (ASCII and scan code), `dump`, or `capture` |
+| `/cycles:N` | quit (status 0) after N cycles |
+| `/dump:FILE` | the logical dump file. Written at exit, and at each `dump` line of the key script |
+| `/capture:FILE` | the framebuffer capture file. Written at each `capture` line, and at exit before the mode is restored |
+| `/fast` | ignore `v10` and run cycles back to back; the sound and timer still run |
+| `/nogfx` | run without setting a video mode (core-only tests) |
+| `/int24test` | call the INT 24h handler as DOS would, and report what it returned and recorded (HARDWARE.md, "Critical errors") |
+| `/fault:read:N` | make the Nth DOS read behave as after an ignored critical error: reported success, garbage data, and the error record set |
+
+### Logical dumps
+
+A logical dump is **explicitly serialized**: a documented, versioned
+little-endian format, written field by field, with no raw structures and
+no pointers. Each record has a header (`AGI16DMP`, format version, cycle
+number) and these sections, each tagged and length-prefixed:
+
+- the visual plane: 160×168 bytes, one colour per byte;
+- the priority plane: 160×168 bytes;
+- the variables (256 bytes) and flags (256 bits);
+- each animated object, field by field: number, view, loop, cel, x, y,
+  priority, direction, motion type, step, and the drawn, updating and
+  stationary flags;
+- the sound state: the resource number, note index, and done flag.
+
+A host script (`scripts/dump-diff`) compares two dumps section by
+section. Where they differ it reports coordinates or field names, not
+offsets. It can also render the planes as PNG files for people to look
+at.
+
+**Intermediate states:** scenario key scripts put `dump` lines at
+several cycles, for example every 2 cycles while ego walks, so that the
+path, the loop changes and the point where ego is blocked are all
+checked, not just where it ends up.
+
+### Framebuffer captures
+
+A capture is read back from **EGA video memory** after a frame has been
+blitted. agi16 selects each plane with the Graphics Controller's
+read-map register and copies the 4 × 8,000 bytes of mode 0Dh, preceded
+by a header. Captures test what dumps cannot: the blitter, the colour
+mapping, byte-boundary alignment, the font and text rendering, message
+windows, and the restoration of the area under a closed window.
+
+### Machine-state harness
+
+`tests/dos/state.exe` is a small DOS program built with the same
+toolchain. It records:
+
+- the video mode;
+- the INT 8, 9, 1Ch, 23h and 24h vectors;
+- the PIT channel 0 reload value, measured by latching the counter
+  repeatedly and taking the maximum;
+- the speaker bits of port 61h;
+- the free conventional memory.
+
+The test batch files run `state` before and after every agi16 run,
+including runs that end in a data error, Ctrl-Break or out of memory,
+and the host requires the two records to be identical. The exit status
+is checked as now.
+
+### Oracles
+
+Expected outputs come from sources independent of agi16's own code:
+
+| Output | Oracle |
+|---|---|
+| Visual plane | screenshots of ScummVM, or of Sierra 2.936 under DOSBox-X, taken locally (Sierra files are never committed), decoded to 160×168 and reviewed once by a person |
+| **Priority plane** | Ordinary screenshots cannot show it. Two oracles: (1) **hand-authored expected maps** for small hand-written pictures (lines, pens, fills against borders, control lines), each written from the AGI Specs; (2) for the fixture pictures, a hand-written logic that runs `show.pri.screen`, which makes 2.936 and ScummVM display the priority screen, captured locally as above |
+| Object state | positions, loops and blocking worked out from the fixture's geometry, for example "walking up, ego stops with `y` = 37, just below the horizon at row 36", and checked against 2.936 locally |
+| Framebuffer | captures derived from an approved visual-plane dump by an independent host-side expansion (doubling pixels, EGA palette), plus a person's review of the first capture for each kind of screen |
+| Machine state | the `state` records before the run |
+
+Expected files go into `tests/expect/` once approved, with the oracle
+used recorded beside them.
+
+### Kinds of test
+
+1. **Resource and decoding tests**: loading, decryption, and parsing
+   `WORDS.TOK` and `OBJECT`, on the fixtures and hand-written files.
+2. **Picture tests**: the visual and priority planes against expected
+   maps and dumps.
+3. **Scenario tests**: the fixtures with key scripts, checking the
+   intermediate and final dumps, the captures, the exit status and the
+   machine state.
+4. **Sound tests**: the sound fixture family. The game keeps running
+   while the sound plays (the counter advances), and the flag is set at
+   the expected cycle. The replacement, stop, room transition and
+   exit-during-playback cases are in HARDWARE.md, "Playback ownership
+   and synchronisation".
+5. **Malformed-fixture suite** (above), and the **critical-error
+   tests** (`/int24test`, `/fault:read:N`, under DOS versions 2.11 and
+   5.0; HARDWARE.md).
+6. **Minimum-machine runs**: the scenario tests again with
+   `cputype=8086`, `cycles=300`, `dos mem limit=256` and `ver=2.11`
+   (HARDWARE.md).
+7. **CGA rejection**: on `machine=cga`, agi16 exits with status 1 and
+   the state harness shows nothing changed. This lasts until CGA, the
+   stretch goal, is supported.
+8. **Hardware runs**: by hand, recorded as in HARDWARE.md.

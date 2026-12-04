@@ -4,6 +4,9 @@
 #                                JWasm, then build agi16.exe
 #   make LIBC16_ROOT=../libc16   use a libc16 checkout built with its make
 #   make test                    run tests/run.sh under DOSBox-X
+#   make check                   check the fixture baseline (host only)
+#   make fixtures-report         regenerate tests/fixtures/opcodes.tsv
+#                                and SHA256SUMS after updating fixtures
 #
 # agi16 uses the large memory model (docs/MEMORY.md): it is compiled with
 # -ml and linked against libc16's LIBC16L.LIB only (libc16's docs/ABI.md),
@@ -58,10 +61,30 @@ $(TOOLS_ENV): $(LIBC16) scripts/fetch-jwasm $(wildcard patches/jwasm/*.patch)
 	  && watcom=$$(sh $(LIBC16_DIR)/tools/fetch-watcom $(CURDIR)/build/tools) \
 	  && printf 'JWASM=%s\nWATCOM=%s\nexport WATCOM\n' "$$jwasm" "$$watcom" > $@
 
+# The executable size gate (docs/MEMORY.md, "Executable size").
+EXE_MAX := 65536
+
 test: agi16.exe
+	@size=$$(wc -c < agi16.exe); echo "agi16.exe: $$size bytes (limit $(EXE_MAX))"; \
+	  [ $$size -le $(EXE_MAX) ] || { echo "agi16.exe is larger than $(EXE_MAX) bytes" >&2; exit 1; }
 	sh tests/run.sh $(CURDIR)/agi16.exe
+
+# The fixture baseline (tests/fixtures/README.md): the checksums match and
+# the command report regenerates identically.
+FIXTURES := hello room ego world
+
+check:
+	cd tests/fixtures && sha256sum --quiet -c SHA256SUMS
+	python3 -I scripts/agi-opcodes $(addprefix tests/fixtures/,$(FIXTURES)) \
+	  | diff -u tests/fixtures/opcodes.tsv -
+
+fixtures-report:
+	python3 -I scripts/agi-opcodes $(addprefix tests/fixtures/,$(FIXTURES)) \
+	  > tests/fixtures/opcodes.tsv
+	cd tests/fixtures && find $(FIXTURES) -type f | LC_ALL=C sort \
+	  | xargs sha256sum > SHA256SUMS
 
 clean:
 	rm -rf build/obj agi16.exe agi16.map *.err
 
-.PHONY: test clean
+.PHONY: test check fixtures-report clean
