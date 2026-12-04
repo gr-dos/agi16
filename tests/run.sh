@@ -19,7 +19,8 @@
 # DOS 2.x kernel is a manual test.
 #
 # The fixture games are copied into the work directory (C:\HELLO and so
-# on), with corrupted copies from scripts/make-malformed in C:\BAD. The
+# on), with the hand-written games from scripts/make-fixtures (C:\WORDS,
+# C:\BIG) and corrupted copies from scripts/make-malformed in C:\BAD. The
 # /errout switch puts agi16's diagnostics on standard output, so that
 # they can be checked.
 #
@@ -53,12 +54,14 @@ cp "$exe" agi16.exe
 for game in hello room ego world; do
     cp -R "$top/tests/fixtures/$game" "$game"
 done
-python3 -I "$top/scripts/make-malformed" "$top/tests/fixtures" bad || exit 2
+python3 -I "$top/scripts/make-fixtures" . || exit 2
+python3 -I "$top/scripts/make-malformed" bad "$top/tests/fixtures" . || exit 2
 
 # The malformed cases, in step order from 50 (docs/ARCHITECTURE.md,
 # "Malformed input"); each one's message is checked below.
 malformed="nologdir dirlen novol diroff magic volbyte toobig trunc codelen
-msgtab msgnul objname wordoff"
+msgtab msgnul objname wordoff objtab wmid wnum wzero wpad wprefix wlong
+wdigit"
 
 cat > rc.bat <<'EOS'
 @echo off
@@ -128,6 +131,11 @@ agi16 /check ego >o42.txt
 call rc 42
 agi16 /check world >o43.txt
 call rc 43
+rem --- the hand-written games: a real dictionary, and a peak past 64 KiB
+agi16 /check words >o44.txt
+call rc 44
+agi16 /check big >o45.txt
+call rc 45
 rem --- malformed input
 EOS
 step=50
@@ -320,6 +328,21 @@ rc 43 0
 expect 43 <<EOS
 $(world_check)
 EOS
+rc 44 0
+expect 44 <<'EOS'
+logic 0: 6 bytes
+objects: 1, animated: 16
+words: 7
+heap peak: 119 bytes
+EOS
+# 3 (LOGDIR) + 8 (OBJECT) + 53 (WORDS.TOK) + 65,530 (logic 0)
+rc 45 0
+expect 45 <<'EOS'
+logic 0: 65530 bytes
+objects: 1, animated: 16
+words: 0
+heap peak: 65594 bytes
+EOS
 
 # malformed input: status 2, and the message naming the problem. The
 # resources before the bad one are listed first.
@@ -351,6 +374,14 @@ EOS
     msgnul)   printf '%s\n' 'logic 0: 34 bytes'
               printf '%s\n' 'agi16: logic 1: message 1 is not within the message text, or not terminated' ;;
     objname)  printf '%s\n' 'agi16: bad\objname\OBJECT: item 0: the name is not within the file' ;;
+    objtab)   printf '%s\n' 'agi16: bad\objtab\OBJECT: item 0: the name is not within the file' ;;
+    wmid)     printf '%s\n' 'agi16: bad\wmid\WORDS.TOK: word 2 is not where its letter'"'"'s offset points' ;;
+    wnum)     printf '%s\n' 'agi16: bad\wnum\WORDS.TOK: word 5 is not where its letter'"'"'s offset points' ;;
+    wzero)    printf '%s\n' 'agi16: bad\wzero\WORDS.TOK: the offset of letter 25 is not the start of a word of that letter' ;;
+    wpad)     printf '%s\n' 'agi16: bad\wpad\WORDS.TOK: the offset of letter 25 is not the start of a word of that letter' ;;
+    wprefix)  printf '%s\n' 'agi16: bad\wprefix\WORDS.TOK: word 1 shares more characters than the word before' ;;
+    wlong)    printf '%s\n' 'agi16: bad\wlong\WORDS.TOK: word 0 is longer than 64 characters' ;;
+    wdigit)   printf '%s\n' 'agi16: bad\wdigit\WORDS.TOK: word 1 does not start with a letter' ;;
     wordoff)  printf '%s\n' 'agi16: bad\wordoff\WORDS.TOK: the offset of letter 0 is not within the file' ;;
     esac
 }

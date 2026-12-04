@@ -216,6 +216,7 @@ static long str_within(const unsigned char *p, unsigned from, unsigned end)
  * OBJECT, decrypted: a 16-bit offset of the name area (relative to byte
  * 3), the animated object count, then 3-byte items (a 16-bit name
  * offset, relative to byte 3, and the starting room), then the names.
+ * Each name must be in the name area, not the item table.
  */
 static void read_object(void)
 {
@@ -234,7 +235,7 @@ static void read_object(void)
         const unsigned char *item = object + 3 + i * 3;
         unsigned name = item[0] | ((unsigned)item[1] << 8);
 
-        if (name > object_len - 3 ||
+        if (name < names || name > object_len - 3 ||
             str_within(object, 3 + name, object_len) < 0) {
             err_begin();
             err_str(path);
@@ -248,63 +249,88 @@ static void read_object(void)
 
 /*
  * WORDS.TOK: 26 big-endian offsets, one per letter (0 for none), then
- * the words. Each is a count of characters shared with the word before,
- * the rest of its characters XOR 7Fh with bit 7 set on the last, and a
- * big-endian word number. The words run to the end of the file, which
- * may have up to 3 bytes of padding after the last one.
+ * the words, sorted. Each word is a count of characters shared with the
+ * word before, the rest of its characters XOR 7Fh with bit 7 set on the
+ * last, and a big-endian word number. The words run to the end of the
+ * file, which may have up to 3 bytes of padding after the last one.
+ *
+ * Every word is decoded. Its first character must be a letter, at most
+ * WORD_MAX characters long, and share no more characters than the word
+ * before has. The first word of each letter must be where that letter's
+ * offset points, the letters must come in order, and every non-zero
+ * offset must be the start of its letter's first word.
  */
+#define WORD_MAX 64
+
+/* "agi16: PATH: WHAT N PROBLEM" */
+static void words_error(const char *what, unsigned n, const char *problem)
+{
+    err_begin();
+    err_str(path);
+    err_str(": ");
+    err_str(what);
+    err_uint(n);
+    err_str(problem);
+    err_end(EXIT_DATA);
+}
+
 static void read_words(void)
 {
-    unsigned i, pos, first = 0, prev = 0;
+    unsigned index[26];
+    unsigned i, pos, first = 0, len = 0;
+    int letter = -1;            /* the current word's first letter */
+    unsigned long found_bits = 0;
+    char word[WORD_MAX];
 
     words = read_file("WORDS.TOK", RES_MAX, &words_len, 1);
     if (words_len < WORDS_INDEX)
         file_error(path, "shorter than its 52-byte index");
     for (i = 0; i < 26; i++) {
-        unsigned off = ((unsigned)words[i * 2] << 8) | words[i * 2 + 1];
-
-        if (off == 0)
+        index[i] = ((unsigned)words[i * 2] << 8) | words[i * 2 + 1];
+        if (index[i] == 0)
             continue;
-        if (off < WORDS_INDEX || off >= words_len) {
-            err_begin();
-            err_str(path);
-            err_str(": the offset of letter ");
-            err_uint(i);
-            err_str(" is not within the file");
-            err_end(EXIT_DATA);
-        }
-        if (first == 0 || off < first)
-            first = off;
+        if (index[i] < WORDS_INDEX || index[i] >= words_len)
+            words_error("the offset of letter ", i, " is not within the file");
+        if (first == 0 || index[i] < first)
+            first = index[i];
     }
     words_count = 0;
-    if (first == 0)
-        return;
-    for (pos = first; words_len - pos >= 4; ) {
-        unsigned start = pos, len = words[pos++];
+    for (pos = first; first != 0 && words_len - pos >= 4; ) {
+        unsigned start = pos, keep = words[pos++];
+        int c;
 
-        if (len > prev)
-            goto bad;
+        if (keep > len)
+            words_error("word ", words_count,
+                        " shares more characters than the word before");
+        len = keep;
         do {
-            if (pos >= words_len)
-                goto bad;
-            len++;
+            if (pos >= words_len - 2)
+                words_error("word ", words_count,
+                            " runs past the end of the file");
+            if (len == WORD_MAX)
+                words_error("word ", words_count, " is longer than 64 characters");
+            word[len++] = (char)((words[pos] & 0x7F) ^ 0x7F);
         } while (!(words[pos++] & 0x80));
-        if (words_len - pos < 2)
-            goto bad;
-        pos += 2;
-        prev = len;
+        pos += 2;               /* the word number */
+
+        c = word[0] - 'a';
+        if (c < 0 || c >= 26)
+            words_error("word ", words_count, " does not start with a letter");
+        if (c != letter) {
+            /* The first word of a letter: where its offset points, and
+               after the letters before it. */
+            if (c < letter || keep != 0 || index[c] != start)
+                words_error("word ", words_count,
+                            " is not where its letter's offset points");
+            letter = c;
+            found_bits |= 1ul << c;
+        }
         words_count++;
-        continue;
-bad:
-        err_begin();
-        err_str(path);
-        err_str(": word ");
-        err_uint(words_count);
-        err_str(" at offset ");
-        err_uint(start);
-        err_str(" is not within the file, or shares more than the word before");
-        err_end(EXIT_DATA);
     }
+    for (i = 0; i < 26; i++)
+        if (index[i] != 0 && !(found_bits & (1ul << i)))
+            words_error("the offset of letter ", i,
+                        " is not the start of a word of that letter");
 }
 
 void res_init(const char *dir)

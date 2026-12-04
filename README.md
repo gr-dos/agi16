@@ -108,6 +108,7 @@ There are two differences:
   checksums and the command report (`opcodes.tsv`)
 - `scripts/agi-opcodes`: lists the logic commands a game uses (for
   `opcodes.tsv`)
+- `scripts/make-fixtures`: builds the hand-written fixture games
 - `scripts/make-malformed`: makes the corrupted fixtures for the
   malformed-input tests
 - `.github/workflows/ci.yml`: build and test on PRs and pushes to `main`

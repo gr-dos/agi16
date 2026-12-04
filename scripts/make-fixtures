@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Build the hand-written fixture games.
+
+usage: scripts/make-fixtures OUTDIR
+
+Writes each game below into OUTDIR/NAME. They are original work, under
+agi16's MIT license (docs/MILESTONE-1.md, "Hand-written fixtures"), and
+are built from this script rather than committed. The formats are in
+docs/COVERAGE.md.
+
+    words   a dictionary with several letters and prefix compression
+            (WORDS_LIST), so that WORDS.TOK's checks see real words
+    big     a logic of 65,530 bytes (RES_MAX), so that the peak heap use
+            of /check passes 64 KiB
+
+This is a host-side test tool. It is not part of agi16.exe.
+"""
+
+import os
+import shutil
+import sys
+
+KEY = b"Avis Durgan"
+
+# (word, word number), sorted
+WORDS_LIST = [
+    ("anyword", 1),
+    ("apple", 2),
+    ("lamp", 3),
+    ("look", 4),
+    ("looking", 4),
+    ("take", 5),
+    ("tree", 6),
+]
+
+
+def die(msg):
+    sys.stderr.write("make-fixtures: %s\n" % msg)
+    sys.exit(1)
+
+
+def encrypt(data):
+    return bytes(c ^ KEY[i % len(KEY)] for i, c in enumerate(data))
+
+
+def logic(code):
+    """A logic resource: the bytecode, then an empty message section."""
+    return len(code).to_bytes(2, "little") + code + b"\x00\x02\x00"
+
+
+def words_tok(words):
+    """WORDS.TOK for a sorted list of (word, number), as COVERAGE.md and
+    src/res.c describe it, with one byte of padding at the end."""
+    index = [0] * 26
+    body = bytearray()
+    prev = ""
+    for word, num in words:
+        letter = ord(word[0]) - ord("a")
+        if not 0 <= letter < 26:
+            die("%r does not start with a letter" % word)
+        if index[letter] == 0:
+            index[letter] = 52 + len(body)
+            keep = 0
+        else:
+            keep = 0
+            while (keep < min(len(prev), len(word))
+                   and prev[keep] == word[keep]):
+                keep += 1
+        body.append(keep)
+        rest = word[keep:]
+        for i, ch in enumerate(rest):
+            b = ord(ch) ^ 0x7F
+            if i == len(rest) - 1:
+                b |= 0x80
+            body.append(b)
+        body += num.to_bytes(2, "big")
+        prev = word
+    return b"".join(o.to_bytes(2, "big") for o in index) + bytes(body) + b"\x00"
+
+
+def game(path, logics, words):
+    """Writes a game with the given logic resources (in VOL.0), no
+    pictures, views or sounds, one inventory item, and WORDS.TOK."""
+    if os.path.exists(path):
+        shutil.rmtree(path)
+    os.makedirs(path)
+    vol = bytearray()
+    logdir = bytearray()
+    for res in logics:
+        if len(res) > 65530:
+            die("a resource of %d bytes" % len(res))
+        off = len(vol)
+        logdir += bytes([off >> 16, (off >> 8) & 0xFF, off & 0xFF])
+        vol += b"\x12\x34\x00" + len(res).to_bytes(2, "little") + res
+    files = {
+        "LOGDIR": bytes(logdir),
+        "PICDIR": b"",
+        "VIEWDIR": b"",
+        "SNDDIR": b"",
+        "VOL.0": bytes(vol),
+        # one item, "?", in room 0; 16 animated objects
+        "OBJECT": encrypt(b"\x03\x00\x10\x03\x00\x00?\x00"),
+        "WORDS.TOK": words,
+    }
+    for name, data in files.items():
+        with open(os.path.join(path, name), "wb") as f:
+            f.write(data)
+
+
+def main():
+    if len(sys.argv) != 2:
+        die("usage: make-fixtures OUTDIR")
+    out = sys.argv[1]
+    ret = b"\x00"                       # return
+    game(os.path.join(out, "words"), [logic(ret)], words_tok(WORDS_LIST))
+    # 65,525 returns and the message section: 65,530 bytes
+    game(os.path.join(out, "big"), [logic(ret * 65525)], words_tok([]))
+
+
+if __name__ == "__main__":
+    main()

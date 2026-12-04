@@ -57,9 +57,9 @@ static void usage(FILE *fp)
         "  /fault:read:N  make the Nth file read meet a critical error\n", fp);
 }
 
-static void put_uint(unsigned n, FILE *fp)
+static void put_uint(unsigned long n, FILE *fp)
 {
-    char buf[8];
+    char buf[12];
 
     fputs(libc16_ultoa(n, buf, 10), fp);
 }
@@ -130,7 +130,7 @@ static void check_all(void)
     fputs("\nwords: ", stdout);
     put_uint(words_count, stdout);
     fputs("\nheap peak: ", stdout);
-    put_uint((unsigned)heap_peak, stdout);
+    put_uint(heap_peak, stdout);
     fputs(" bytes\n", stdout);
 }
 

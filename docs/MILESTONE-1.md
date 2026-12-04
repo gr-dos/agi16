@@ -23,14 +23,16 @@ artifact, with checksums.
 | `world` | 04-a-world-to-explore | a second room and transitions in both directions (`new.room`, `equaln`) |
 
 Hand-written fixtures, which are original MIT-licensed work built by
-scripts in `scripts/`:
+scripts in `scripts/` (`make-fixtures` so far):
 
 | Fixture | Exercises |
 |---|---|
 | `sound` family | PC speaker: `load.sound`, `sound`, `stop.sound`, the completion flag, gameplay continuing during sound; replacement, stop, room transition and exit during playback (HARDWARE.md) |
 | `pri` | small pictures with hand-authored expected priority maps, plus `show.pri.screen` for local oracle captures (ARCHITECTURE.md, "Oracles") |
 | `control` | `or` (`FC`) and `else` (`FE`), which the Questive fixtures do not use |
-| malformed | corrupted copies of the above (ARCHITECTURE.md, "Malformed input") |
+| `words` | a dictionary with several letters and prefix compression (Questive's is empty) |
+| `big` | a 65,530-byte logic, so that the peak heap use passes 64 KiB |
+| malformed | corrupted copies of the above (ARCHITECTURE.md, "Malformed input"), by `scripts/make-malformed` |
 
 `tests/fixtures/opcodes.tsv` is generated from the Questive fixtures
 themselves by `scripts/agi-opcodes`, and `make check` keeps it current.

@@ -129,7 +129,8 @@ loads is checked then.
 | Picture | every command known; arguments complete; coordinates are clamped to 159 × 167, so nothing is written outside the buffer (2.936's handling of out-of-range values is to be observed); the fill uses its fixed span stack | while drawing |
 | View | loop and cel offsets within the resource; cel width 1-160 and height 1-168; each RLE row stays within the cel width and the resource; a mirrored cel's source loop exists | load |
 | Sound | the four voice offsets within the resource; every voice ends with `FF FF` within the resource | load |
-| `OBJECT`, `WORDS.TOK` | every offset and string within the file | start-up |
+| `OBJECT` | the item table within the file; every name in the name area (not the item table) and NUL-terminated within the file | start-up |
+| `WORDS.TOK` | every word decoded: within the file, at most 64 characters, starting with a letter, sharing no more characters than the word before; each letter's offset is the start of that letter's first word, the letters in order | start-up |
 
 A failed check is a **data error**. agi16 calls `machine_restore()`,
 which restores the video mode, the timer, the vectors and the speaker,

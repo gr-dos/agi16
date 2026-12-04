@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Make corrupted copies of the fixtures, for the malformed-input tests.
 
-usage: scripts/make-malformed FIXTURES OUTDIR
+usage: scripts/make-malformed OUTDIR SRCDIR...
 
-FIXTURES is tests/fixtures. For each case below, OUTDIR/CASE is a copy of
-one fixture game with one corruption, so that agi16 must exit with a
+Each SRCDIR holds fixture games: tests/fixtures, and the directory that
+scripts/make-fixtures wrote. For each case below, OUTDIR/CASE is a copy
+of one fixture game with one corruption, so that agi16 must exit with a
 data error (status 2) naming it (docs/ARCHITECTURE.md, "Malformed
 input"). tests/run.sh holds the message each case must give. Case names
 are DOS 8.3 names.
@@ -12,9 +13,25 @@ are DOS 8.3 names.
 This is a host-side test tool. It is not part of agi16.exe.
 """
 
+import importlib.machinery
+import importlib.util
 import os
 import shutil
 import sys
+
+
+def load_make_fixtures():
+    """scripts/make-fixtures, for its WORDS.TOK encoder."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "make-fixtures")
+    loader = importlib.machinery.SourceFileLoader("make_fixtures", path)
+    spec = importlib.util.spec_from_loader("make_fixtures", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+fixtures = load_make_fixtures()
 
 KEY = b"Avis Durgan"
 
@@ -139,6 +156,72 @@ def object_name(g):
     write(p, bytes(c ^ KEY[i % len(KEY)] for i, c in enumerate(plain)))
 
 
+def object_table(g):
+    p = os.path.join(g, "OBJECT")
+    o = read(p)
+    plain = bytearray(c ^ KEY[i % len(KEY)] for i, c in enumerate(o))
+    plain[3:5] = b"\x00\x00"           # item 0's name in the item table
+    write(p, bytes(c ^ KEY[i % len(KEY)] for i, c in enumerate(plain)))
+
+
+def words_index(g, letter, value):
+    """Sets the offset of letter (a-z) in WORDS.TOK; value is given the
+    current offsets and the file."""
+    p = os.path.join(g, "WORDS.TOK")
+    w = read(p)
+    index = [int.from_bytes(w[i * 2:i * 2 + 2], "big") for i in range(26)]
+    n = ord(letter) - ord("a")
+    w[n * 2:n * 2 + 2] = value(index, w).to_bytes(2, "big")
+    write(p, w)
+
+
+def idx(letter):
+    return ord(letter) - ord("a")
+
+
+def words_mid(g):
+    # into the middle of "lamp"
+    words_index(g, "l", lambda ix, w: ix[idx("l")] + 2)
+
+
+def words_number(g):
+    # onto the word number of "tree", the last word
+    words_index(g, "t", lambda ix, w: len(w) - 3)
+
+
+def words_zero(g):
+    # z has no words, but its offset points at "lamp"
+    words_index(g, "z", lambda ix, w: ix[idx("l")])
+
+
+def words_pad(g):
+    # into the padding after the last word
+    words_index(g, "z", lambda ix, w: len(w) - 1)
+
+
+def words_prefix(g):
+    p = os.path.join(g, "WORDS.TOK")
+    w = read(p)
+    a = int.from_bytes(w[0:2], "big")
+    after = w.index(0x80 | (ord("d") ^ 0x7F), a) + 3   # after "anyword"
+    w[after] = 9                         # "apple" shares 9 characters
+    write(p, w)
+
+
+def words_long(g):
+    write(os.path.join(g, "WORDS.TOK"),
+          fixtures.words_tok([("a" * 65, 1)]))
+
+
+def words_digit(g):
+    w = bytearray(fixtures.words_tok([("anyword", 1), ("apple", 2)]))
+    # "apple" becomes "1pple": not shared with "anyword", not a letter
+    a = int.from_bytes(w[0:2], "big")
+    after = w.index(0x80 | (ord("d") ^ 0x7F), a) + 3
+    w[after:after + 2] = bytes([0, ord("1") ^ 0x7F])
+    write(os.path.join(g, "WORDS.TOK"), w)
+
+
 def words_offset(g):
     p = os.path.join(g, "WORDS.TOK")
     w = read(p)
@@ -160,18 +243,29 @@ CASES = [
     ("msgnul", "hello", msg_unterminated),
     ("objname", "hello", object_name),
     ("wordoff", "hello", words_offset),
+    ("objtab", "hello", object_table),
+    ("wmid", "words", words_mid),
+    ("wnum", "words", words_number),
+    ("wzero", "words", words_zero),
+    ("wpad", "words", words_pad),
+    ("wprefix", "words", words_prefix),
+    ("wlong", "words", words_long),
+    ("wdigit", "words", words_digit),
 ]
 
 
 def main():
-    if len(sys.argv) != 3:
-        die("usage: make-malformed FIXTURES OUTDIR")
-    src, out = sys.argv[1], sys.argv[2]
+    if len(sys.argv) < 3:
+        die("usage: make-malformed OUTDIR SRCDIR...")
+    out, srcs = sys.argv[1], sys.argv[2:]
     for name, fixture, corrupt in CASES:
+        src = [s for s in srcs if os.path.isdir(os.path.join(s, fixture))]
+        if not src:
+            die("no fixture %s in %s" % (fixture, " ".join(srcs)))
         game = os.path.join(out, name)
         if os.path.exists(game):
             shutil.rmtree(game)
-        shutil.copytree(os.path.join(src, fixture), game)
+        shutil.copytree(os.path.join(src[0], fixture), game)
         corrupt(game)
 
 
