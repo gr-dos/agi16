@@ -125,7 +125,7 @@ loads is checked then.
 | `*DIR` files | length a multiple of 3, at most 256 entries; volume file exists | start-up |
 | `VOL` entry | offset + 5 within the file; header `12 34`; volume byte matches; length ≤ `RES_MAX` (65,530) and within the file | load |
 | Logic | bytecode length ≤ resource; **a full scan of the bytecode**: every command known (COVERAGE.md), operands within the bytecode, every `if` / `else` / `goto` destination inside the bytecode, `or` and `not` well nested, `said` word counts within bounds; message table within the resource; every message NUL-terminated within the resource | load |
-| Logic, at run time | message numbers (including `print.v`) exist; object, view, picture, sound, string and controller numbers are in range; `call` depth ≤ 32 (2.936's real limit to be observed) | when executed |
+| Logic, at run time | every argument by its letter in COVERAGE.md: a message (`m`) exists in the logic, an object (`o`) is below `OBJECT`'s animated object count, an inventory item (`i`) below its item count, a string (`s`) below 24, a controller (`c`) below 50; the logic, picture, view or sound a command loads exists; `call` depth ≤ 32 (2.936's real limit to be observed). A command agi16 does not implement yet is also an error (status 2, "... is not implemented yet") | when executed |
 | Picture | every command known; arguments complete; coordinates are clamped to 159 × 167, so nothing is written outside the buffer (2.936's handling of out-of-range values is to be observed); the fill uses its fixed span stack | while drawing |
 | View | loop and cel offsets within the resource; cel width 1-160 and height 1-168; each RLE row stays within the cel width and the resource; a mirrored cel's source loop exists | load |
 | Sound | the four voice offsets within the resource; every voice ends with `FF FF` within the resource | load |
@@ -196,15 +196,34 @@ agi16 has test-only switches that produce explicit, documented outputs.
 | Switch | Effect |
 |---|---|
 | `/keys:FILE` | read keystrokes from a script instead of the keyboard. Each line is a cycle number and an action: a key (ASCII and scan code), `dump`, or `capture` |
-| `/cycles:N` | quit (status 0) after N cycles |
+| `/cycles:N` | quit (status 0) after N cycles; N is at least 1 |
 | `/dump:FILE` | the logical dump file. Written at exit, and at each `dump` line of the key script |
 | `/capture:FILE` | the framebuffer capture file. Written at each `capture` line, and at exit before the mode is restored |
 | `/fast` | ignore `v10` and run cycles back to back; the sound and timer still run |
-| `/nogfx` | run without setting a video mode (core-only tests) |
+| `/nogfx` | run without setting a video mode (core-only tests). So far it runs the logic interpreter only: logic 0 once per cycle, cycles back to back, `quit` at once with no prompt. Until their modules are written, the milestone 1 commands for pictures, objects, text, input and sound are traced as `[pending]` and otherwise skipped |
+| `/trace` | print each logic command as it runs (below) |
 | `/check` | load every resource in the directory files, with all the load-time checks, list each with its length, then the `OBJECT` and `WORDS.TOK` counts and the peak heap use, and exit. It sets no video mode, so it needs no EGA |
 | `/errout` | write diagnostics to standard output instead of standard error, because the DOS test batches cannot redirect standard error |
 | `/int24test` | call the INT 24h handler as DOS would, and report what it returned and recorded (HARDWARE.md, "Critical errors") |
 | `/fault:read:N` | make the Nth DOS read behave as after an ignored critical error: reported success, garbage data, and the error record set |
+
+### The logic trace
+
+`/trace` prints a line for each action, condition and goto, before it
+runs:
+
+    CYCLE LOGIC:OFFSET COMMAND
+
+The offset is hexadecimal, from the start of the logic's bytecode, as in
+data-error messages. An argument is shown with its letter from
+COVERAGE.md (`v10`, `f5`, `m1`, `o0`, `c1`), except plain numbers; a
+message argument is followed by its text in quotes. A condition is
+shown with its tests, `!` for not and `( || )` for an or, then
+`-> true` or `-> false`:
+
+    2 1:0000 if (isset(f5)) -> true
+    2 1:0006 print(m1) "Hello, World!" [pending]
+    1 0:000D goto 0013
 
 ### Logical dumps
 

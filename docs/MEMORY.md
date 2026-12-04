@@ -89,6 +89,7 @@ or **86,500 with 40 KB**.
 | Item | Bytes | Notes |
 |---|---:|---|
 | Picture resource during `draw.pic` / `overlay.pic` | ≤ its length | freed by the game's `discard.pic` |
+| Bitmap for a logic's load-time scan | bytecode length / 8 + 1 | a bit per byte, marking where commands start; freed when the scan ends |
 
 Files and resources are read straight into their own blocks, so there is
 no separate read buffer.

@@ -1,0 +1,645 @@
+/*
+ * logic.c - the logic interpreter (logic.h)
+ *
+ * Bytecode (the AGI Specs, "Logic resources"): actions are a command
+ * byte (00-AE) and one byte per argument; FF starts a condition, which
+ * runs to the next FF and is followed by a 16-bit little-endian count of
+ * bytes to skip when it is false; FE is a goto with a signed 16-bit
+ * offset; inside a condition, FD negates the next test and a pair of FC
+ * brackets tests joined by "or". Offsets in messages and the trace are
+ * from the start of the bytecode.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <libc16.h>
+
+#include "agi16.h"
+#include "cmdtab.h"
+#include "heap.h"
+#include "logic.h"
+#include "res.h"
+#include "state.h"
+
+#define OP_IF    0xFF
+#define OP_GOTO  0xFE
+#define OP_NOT   0xFD
+#define OP_OR    0xFC
+
+/* Actions this module carries out */
+#define A_RETURN      0
+#define A_ASSIGNN     3
+#define A_SET        12
+#define A_RESET      13
+#define A_NEW_ROOM   18
+#define A_CALL       22
+#define A_CALL_V     23
+#define A_LOAD_PIC   24
+#define A_DISCARD_PIC 27
+#define A_LOAD_VIEW  30
+#define A_QUIT      134
+
+/* Tests */
+#define T_EQUALN      1
+#define T_ISSET       7
+#define T_CONTROLLER 12
+
+#define CONTROLLERS 50
+
+unsigned char vars[VARS];
+unsigned char flags[FLAGS];
+char strings[STRINGS][STR_LEN];
+
+int logic_trace;
+
+/* Loaded resources. A logic's bytecode starts 2 bytes in. */
+struct loaded {
+    unsigned char *p;
+    unsigned len;
+};
+static struct loaded logics[256], pictures[256], views[256];
+
+static unsigned long cycle;
+
+/* Milestone 1 commands of modules not written yet: traced, and otherwise
+   skipped under /nogfx (docs/COVERAGE.md). */
+static int pending(unsigned char op)
+{
+    switch (op) {
+    case 25:    /* draw.pic */
+    case 26:    /* show.pic */
+    case 33:    /* animate.obj */
+    case 35:    /* draw */
+    case 37:    /* position */
+    case 41:    /* set.view */
+    case 98:    /* load.sound */
+    case 99:    /* sound */
+    case 100:   /* stop.sound */
+    case 101:   /* print */
+    case 121:   /* set.key */
+        return 1;
+    }
+    return 0;
+}
+
+static unsigned word(const unsigned char *p)
+{
+    return p[0] | ((unsigned)p[1] << 8);
+}
+
+/* Starts "agi16: logic N, offset 0xOOOO: " for a data error. */
+static void logic_error(unsigned num, unsigned off)
+{
+    err_begin();
+    err_str("logic ");
+    err_uint(num);
+    err_str(", offset ");
+    err_hex(off, 4);
+    err_str(": ");
+}
+
+/* ------------------------------------------------------------------ */
+/* Load-time scan */
+
+static unsigned scan_num;
+static const unsigned char *scan_code;
+static unsigned scan_len;
+static unsigned char *starts;           /* a bit per byte: a command starts */
+
+static void scan_fail(unsigned off, const char *what, unsigned n)
+{
+    logic_error(scan_num, off);
+    err_str(what);
+    if (n != 0xFFFFu)
+        err_uint(n);
+    err_end(EXIT_DATA);
+}
+
+/* The offset after the arguments of a command at off with signature
+   args, or a data error if they run past the bytecode. */
+static unsigned scan_args(unsigned off, const char *args)
+{
+    unsigned end;
+
+    if (args[0] == '*') {               /* said: a count, then words */
+        if (off + 2 > scan_len)
+            scan_fail(off, "said's word count is past the end", 0xFFFFu);
+        end = off + 2 + 2u * scan_code[off + 1];
+    } else {
+        end = off + 1 + (unsigned)strlen(args);
+    }
+    if (end > scan_len)
+        scan_fail(off, "the arguments run past the end of the bytecode",
+                  0xFFFFu);
+    return end;
+}
+
+/* A jump at off to dest (which may be negative, or past the end). On the
+   second pass, it must be the start of a command, or the end. */
+static void scan_dest(unsigned off, long dest, int pass)
+{
+    if (dest < 0 || dest > (long)scan_len)
+        scan_fail(off, "jumps outside the bytecode", 0xFFFFu);
+    if (pass == 2 && dest != (long)scan_len &&
+        !(starts[(unsigned)dest >> 3] & (1 << ((unsigned)dest & 7))))
+        scan_fail(off, "jumps into the middle of a command at offset ",
+                  (unsigned)dest);
+}
+
+/* The offset after the condition starting at off (at its FF). */
+static unsigned scan_cond(unsigned off)
+{
+    unsigned pc = off + 1;
+    int in_or = 0, negate = 0;
+
+    for (;;) {
+        unsigned char b;
+
+        if (pc >= scan_len)
+            scan_fail(off, "the condition runs past the end", 0xFFFFu);
+        b = scan_code[pc];
+        if (b == OP_IF) {
+            if (in_or)
+                scan_fail(pc, "an or is not closed", 0xFFFFu);
+            if (negate)
+                scan_fail(pc, "not is not followed by a test", 0xFFFFu);
+            return pc + 1;
+        }
+        if (b == OP_NOT) {
+            if (negate)
+                scan_fail(pc, "not is not followed by a test", 0xFFFFu);
+            negate = 1;
+            pc++;
+        } else if (b == OP_OR) {
+            if (negate)
+                scan_fail(pc, "not is not followed by a test", 0xFFFFu);
+            in_or = !in_or;
+            pc++;
+        } else {
+            if (b == 0 || b >= CMD_TESTS)
+                scan_fail(pc, "unknown test command ", b);
+            pc = scan_args(pc, cmd_tests[b].args);
+            negate = 0;
+        }
+    }
+}
+
+static void scan_pass(int pass)
+{
+    unsigned pc = 0;
+
+    while (pc < scan_len) {
+        unsigned char op = scan_code[pc];
+
+        if (pass == 1)
+            starts[pc >> 3] |= (unsigned char)(1 << (pc & 7));
+        if (op == OP_IF) {
+            unsigned end = scan_cond(pc);
+
+            if (end + 2 > scan_len)
+                scan_fail(pc, "the condition's skip count is past the end",
+                          0xFFFFu);
+            scan_dest(pc, (long)end + 2 + word(scan_code + end), pass);
+            pc = end + 2;
+        } else if (op == OP_GOTO) {
+            if (pc + 3 > scan_len)
+                scan_fail(pc, "the goto's offset is past the end", 0xFFFFu);
+            scan_dest(pc, (long)pc + 3 + (int)word(scan_code + pc + 1), pass);
+            pc += 3;
+        } else if (op < CMD_ACTIONS) {
+            pc = scan_args(pc, cmd_actions[op].args);
+        } else {
+            scan_fail(pc, "unknown action command ", op);
+        }
+    }
+}
+
+void logic_scan(unsigned num, const unsigned char *res, unsigned len)
+{
+    unsigned bits;
+
+    scan_num = num;
+    scan_code = res + 2;
+    scan_len = word(res);               /* res_load checked it */
+    (void)len;
+    bits = scan_len / 8 + 1;
+    starts = res_alloc(bits, "logic scan", (int)num);
+    memset(starts, 0, bits);
+    scan_pass(1);
+    scan_pass(2);
+    res_free(starts, bits);
+}
+
+/* ------------------------------------------------------------------ */
+/* Resources the logics load */
+
+static void load(struct loaded *t, int kind, unsigned num)
+{
+    if (t[num].p == NULL) {
+        t[num].p = res_load(kind, num, &t[num].len);
+        if (kind == RES_LOGIC)
+            logic_scan(num, t[num].p, t[num].len);
+    }
+}
+
+static void discard(struct loaded *t, unsigned num)
+{
+    res_free(t[num].p, t[num].len);
+    t[num].p = NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* The trace (/trace) */
+
+static void out_str(const char *s)
+{
+    fputs(s, stdout);
+}
+
+static void out_uint(unsigned long n)
+{
+    char buf[12];
+
+    fputs(libc16_ultoa(n, buf, 10), stdout);
+}
+
+static void out_hex4(unsigned n)
+{
+    char buf[5];
+    int i;
+
+    for (i = 3; i >= 0; i--) {
+        buf[i] = "0123456789ABCDEF"[n & 15];
+        n >>= 4;
+    }
+    buf[4] = '\0';
+    fputs(buf, stdout);
+}
+
+/* "CYCLE LOGIC:OFFSET " */
+static void trace_where(unsigned num, unsigned off)
+{
+    out_uint(cycle);
+    out_str(" ");
+    out_uint(num);
+    out_str(":");
+    out_hex4(off);
+    out_str(" ");
+}
+
+/* "name(a,b,...)", with each argument shown with its letter (v10, f5,
+   m1, o0 ...), except numbers. */
+static void trace_cmd(const struct cmd *c, const unsigned char *a)
+{
+    const char *s;
+
+    out_str(c->name);
+    out_str("(");
+    if (c->args[0] == '*') {
+        unsigned i, n = a[0];
+
+        for (i = 0; i < n; i++) {
+            if (i > 0)
+                out_str(",");
+            out_uint(word(a + 1 + 2 * i));
+        }
+    } else {
+        for (s = c->args; *s != '\0'; s++, a++) {
+            char letter[2];
+
+            if (s != c->args)
+                out_str(",");
+            if (*s != 'n') {
+                letter[0] = *s;
+                letter[1] = '\0';
+                out_str(letter);
+            }
+            out_uint(*a);
+        }
+    }
+    out_str(")");
+}
+
+/* ------------------------------------------------------------------ */
+/* Running */
+
+/* The message num of logic lnum, checked to exist. */
+static const char *message(unsigned lnum, unsigned off, unsigned num)
+{
+    const unsigned char *p = logics[lnum].p;
+    unsigned base = 2 + word(p) + 1, count = p[base - 1], moff = 0;
+
+    if (num >= 1 && num <= count)
+        moff = word(p + base + 2 + 2 * (num - 1));
+    if (moff == 0) {
+        logic_error(lnum, off);
+        err_str("message ");
+        err_uint(num);
+        err_str(" does not exist");
+        err_end(EXIT_DATA);
+    }
+    return (const char *)p + base + moff;
+}
+
+/* After a traced command: the text of each message argument, in
+   quotes, with control characters as \xHH. */
+static void trace_messages(unsigned lnum, unsigned off, const struct cmd *c,
+                           const unsigned char *a)
+{
+    const char *s;
+
+    for (s = c->args; *s != '\0' && *s != '*'; s++, a++) {
+        const unsigned char *m;
+
+        if (*s != 'm')
+            continue;
+        out_str(" \"");
+        for (m = (const unsigned char *)message(lnum, off, *a); *m; m++) {
+            char ch[5];
+
+            if (*m < 0x20 || *m == '"' || *m == '\\' || *m >= 0x7F) {
+                ch[0] = '\\';
+                ch[1] = 'x';
+                ch[2] = "0123456789ABCDEF"[*m >> 4];
+                ch[3] = "0123456789ABCDEF"[*m & 15];
+                ch[4] = '\0';
+            } else {
+                ch[0] = (char)*m;
+                ch[1] = '\0';
+            }
+            out_str(ch);
+        }
+        out_str("\"");
+    }
+}
+
+/* Checks a command's arguments against their kinds (COVERAGE.md). */
+static void check_args(unsigned lnum, unsigned off, const struct cmd *c,
+                       const unsigned char *a)
+{
+    const char *s;
+
+    if (c->args[0] == '*')
+        return;
+    for (s = c->args; *s != '\0'; s++, a++) {
+        unsigned limit;
+        const char *what;
+
+        switch (*s) {
+        case 'm':
+            message(lnum, off, *a);
+            continue;
+        case 'o': limit = obj_max_animated; what = "object "; break;
+        case 'i': limit = obj_items; what = "inventory item "; break;
+        case 's': limit = STRINGS; what = "string "; break;
+        case 'c': limit = CONTROLLERS; what = "controller "; break;
+        default:
+            continue;               /* n, v, f: any byte */
+        }
+        if (*a >= limit) {
+            logic_error(lnum, off);
+            err_str(c->name);
+            err_str(": ");
+            err_str(what);
+            err_uint(*a);
+            err_str(" does not exist");
+            err_end(EXIT_DATA);
+        }
+    }
+}
+
+static void not_implemented(unsigned lnum, unsigned off, const char *what,
+                            const char *name)
+{
+    logic_error(lnum, off);
+    err_str(what);
+    err_str(name);
+    err_str(" is not implemented yet");
+    err_end(EXIT_DATA);
+}
+
+static int test(unsigned lnum, unsigned off, unsigned char t,
+                const unsigned char *a)
+{
+    check_args(lnum, off, &cmd_tests[t], a);
+    switch (t) {
+    case T_EQUALN:
+        return vars[a[0]] == a[1];
+    case T_ISSET:
+        return flags[a[0]] != 0;
+    case T_CONTROLLER:
+        return 0;                   /* no input yet */
+    }
+    not_implemented(lnum, off, "test command ", cmd_tests[t].name);
+    return 0;
+}
+
+/* Evaluates the condition at code[*pc] (its FF), leaving *pc after the
+   closing FF; traces it as "if (...)" when tracing. */
+static int condition(unsigned lnum, const unsigned char *code, unsigned *pc)
+{
+    unsigned p = *pc + 1;
+    int result = 1, in_or = 0, or_result = 0, negate = 0;
+    int sep = 0;                /* a term has been traced before */
+
+    if (logic_trace)
+        out_str("if (");
+    for (;;) {
+        unsigned char b = code[p];
+
+        if (b == OP_IF) {
+            p++;
+            break;
+        }
+        if (b == OP_NOT) {
+            negate = 1;
+            p++;
+        } else if (b == OP_OR && !in_or) {
+            if (logic_trace) {
+                if (sep)
+                    out_str(" && ");
+                out_str("(");
+            }
+            in_or = 1;
+            or_result = 0;
+            sep = 0;
+            p++;
+        } else if (b == OP_OR) {
+            if (logic_trace)
+                out_str(")");
+            in_or = 0;
+            result &= or_result;
+            sep = 1;
+            p++;
+        } else {
+            const struct cmd *c = &cmd_tests[b];
+            unsigned n = c->args[0] == '*' ? 1 + 2u * code[p + 1]
+                                          : (unsigned)strlen(c->args);
+            int v;
+
+            if (logic_trace) {
+                if (sep)
+                    out_str(in_or ? " || " : " && ");
+                if (negate)
+                    out_str("!");
+                trace_cmd(c, code + p + 1);
+            }
+            v = test(lnum, p, b, code + p + 1);
+            if (negate)
+                v = !v;
+            negate = 0;
+            sep = 1;
+            if (in_or)
+                or_result |= v;
+            else
+                result &= v;
+            p += 1 + n;
+        }
+    }
+    if (logic_trace) {
+        out_str(") -> ");
+        out_str(result ? "true\n" : "false\n");
+    }
+    *pc = p;
+    return result;
+}
+
+/* new.room (the AGI Specs): the room's resources are discarded, except
+   logic 0; v1 becomes the old room and v0 the new; f5 is set for the
+   next cycle; the new room's logic is loaded. What new.room does to
+   objects, sound and input comes with those modules. */
+static void new_room(unsigned room)
+{
+    unsigned i;
+
+    for (i = 1; i < 256; i++)
+        discard(logics, i);
+    for (i = 0; i < 256; i++) {
+        discard(pictures, i);
+        discard(views, i);
+    }
+    vars[V_PREV_ROOM] = vars[V_ROOM];
+    vars[V_ROOM] = (unsigned char)room;
+    flags[F_NEW_ROOM] = 1;
+    load(logics, RES_LOGIC, room);
+}
+
+/* Runs logic num from the start. Returns 1 if new.room ended the cycle
+   (the caller must stop at once: the logic it was running may be gone),
+   else 0. */
+static int run(unsigned num, unsigned depth)
+{
+    const unsigned char *code = logics[num].p + 2;
+    unsigned len = word(logics[num].p), pc = 0;
+
+    while (pc < len) {
+        unsigned char op = code[pc];
+        unsigned off = pc;
+        const unsigned char *a;
+        const struct cmd *c;
+
+        if (op == OP_IF) {
+            int r;
+
+            if (logic_trace)
+                trace_where(num, off);
+            r = condition(num, code, &pc);
+            if (r)
+                pc += 2;
+            else
+                pc += 2 + word(code + pc);
+            continue;
+        }
+        if (op == OP_GOTO) {
+            pc += 3 + (int)word(code + pc + 1);
+            if (logic_trace) {
+                trace_where(num, off);
+                out_str("goto ");
+                out_hex4(pc);
+                out_str("\n");
+            }
+            continue;
+        }
+        c = &cmd_actions[op];
+        a = code + pc + 1;
+        pc += 1 + (unsigned)strlen(c->args);
+        check_args(num, off, c, a);
+        if (logic_trace) {
+            trace_where(num, off);
+            trace_cmd(c, a);
+            trace_messages(num, off, c, a);
+            if (pending(op))
+                out_str(" [pending]");
+            out_str("\n");
+        }
+        switch (op) {
+        case A_RETURN:
+            return 0;
+        case A_ASSIGNN:
+            vars[a[0]] = a[1];
+            break;
+        case A_SET:
+            flags[a[0]] = 1;
+            break;
+        case A_RESET:
+            flags[a[0]] = 0;
+            break;
+        case A_NEW_ROOM:
+            new_room(a[0]);
+            return 1;
+        case A_CALL:
+        case A_CALL_V: {
+            unsigned callee = op == A_CALL ? a[0] : vars[a[0]];
+            int temporary = logics[callee].p == NULL;
+
+            if (depth + 1 > CALL_DEPTH_MAX) {
+                logic_error(num, off);
+                err_str("more than ");
+                err_uint(CALL_DEPTH_MAX);
+                err_str(" logics deep in calls");
+                err_end(EXIT_DATA);
+            }
+            /* A logic that was not loaded is loaded for the call only. */
+            load(logics, RES_LOGIC, callee);
+            if (run(callee, depth + 1))
+                return 1;
+            if (temporary)
+                discard(logics, callee);
+            break;
+        }
+        case A_LOAD_PIC:
+            load(pictures, RES_PICTURE, vars[a[0]]);
+            break;
+        case A_DISCARD_PIC:
+            discard(pictures, vars[a[0]]);
+            break;
+        case A_LOAD_VIEW:
+            load(views, RES_VIEW, a[0]);
+            break;
+        case A_QUIT:
+            /* No prompt without video: quit at once. */
+            machine_restore();
+            exit(EXIT_OK);
+        default:
+            if (!pending(op))
+                not_implemented(num, off, "action command ", c->name);
+            break;
+        }
+    }
+    return 0;                           /* ran off the end: a return */
+}
+
+void logic_run_nogfx(unsigned long max_cycles)
+{
+    /* The start of the game is a new.room to room 0, so f5 is set for
+       the first cycle (to be confirmed against 2.936). */
+    load(logics, RES_LOGIC, 0);
+    flags[F_NEW_ROOM] = 1;
+    for (cycle = 1; max_cycles == 0 || cycle <= max_cycles; cycle++) {
+        if (!run(0, 0))
+            flags[F_NEW_ROOM] = 0;      /* a cycle without new.room */
+    }
+    machine_restore();
+    exit(EXIT_OK);
+}

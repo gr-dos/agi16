@@ -58,7 +58,7 @@ def read_coverage(path):
             args = args.strip("`")
             if name == "said":
                 args = "*"
-            elif not re.fullmatch(r"[nvs]*", args):
+            elif not re.fullmatch(r"[a-z]*", args):
                 args = ""
             table[num] = (name, args)
     if len(actions) != 175 or len(tests) != 18:

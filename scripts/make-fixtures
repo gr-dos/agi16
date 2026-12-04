@@ -12,6 +12,9 @@ docs/COVERAGE.md.
             (WORDS_LIST), so that WORDS.TOK's checks see real words
     big     a logic of 65,530 bytes (RES_MAX), so that the peak heap use
             of /check passes 64 KiB
+    control conditions with or, not and an empty condition, else
+            branches taken and skipped, and gotos forward and back
+            (CONTROL), traced by /nogfx /trace
 
 This is a host-side test tool. It is not part of agi16.exe.
 """
@@ -46,6 +49,69 @@ def encrypt(data):
 def logic(code):
     """A logic resource: the bytecode, then an empty message section."""
     return len(code).to_bytes(2, "little") + code + b"\x00\x02\x00"
+
+
+# A small assembler for logic bytecode (the AGI Specs, "Logic
+# resources"; src/logic.c): commands are bytes, a condition is FF, its
+# tests, FF and a 16-bit skip over its body; else is a goto (FE and a
+# signed 16-bit offset) at the end of the body.
+
+def le16(n):
+    return (n & 0xFFFF).to_bytes(2, "little")
+
+
+def isset(f):
+    return bytes([0x07, f])
+
+
+def equaln(v, n):
+    return bytes([0x01, v, n])
+
+
+def NOT(test):
+    return b"\xfd" + test
+
+
+def OR(*tests):
+    return b"\xfc" + b"".join(tests) + b"\xfc"
+
+
+def assignn(v, n):
+    return bytes([0x03, v, n])
+
+
+def goto(offset):
+    return b"\xfe" + le16(offset)
+
+
+def IF(tests, body, orelse=None):
+    if orelse is not None:
+        body = body + goto(len(orelse))
+    code = b"\xff" + tests + b"\xff" + le16(len(body)) + body
+    return code + (orelse or b"")
+
+
+RETURN = b"\x00"
+
+# Each branch sets its own variable, so the trace shows which ran. Cycle 1
+# has f5 set (the start of the game) and v0 = 0.
+CONTROL = (
+    # an or with one true test: then
+    IF(OR(isset(5), isset(6)), assignn(50, 1), assignn(50, 2))
+    # an or with both false: else
+    + IF(OR(isset(6), equaln(0, 1)), assignn(51, 1), assignn(51, 2))
+    # not, and an or holding a not
+    + IF(NOT(isset(6)) + OR(equaln(0, 9), NOT(isset(7))), assignn(52, 1))
+    # a false test before an or that is true
+    + IF(isset(6) + OR(isset(5)), assignn(53, 1), assignn(53, 2))
+    # an empty condition is true
+    + IF(b"", assignn(54, 1))
+    # goto forward over a block, then back into it, then forward past it
+    + goto(6)                           # to the second goto
+    + assignn(55, 1) + goto(3)          # reached by going back; to the end
+    + goto(-9)                          # back to assignn(55, 1)
+    + RETURN
+)
 
 
 def words_tok(words):
@@ -115,6 +181,7 @@ def main():
     game(os.path.join(out, "words"), [logic(ret)], words_tok(WORDS_LIST))
     # 65,525 returns and the message section: 65,530 bytes
     game(os.path.join(out, "big"), [logic(ret * 65525)], words_tok([]))
+    game(os.path.join(out, "control"), [logic(CONTROL)], words_tok([]))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Generate src/cmdtab.c, the logic command tables, from docs/COVERAGE.md.
+
+usage: scripts/gen-cmdtab [docs/COVERAGE.md] > src/cmdtab.c
+
+The names and argument signatures of the 175 actions and 18 test
+commands are read from the tables in docs/COVERAGE.md, the one place
+they are kept; `make check` fails if src/cmdtab.c is not what this
+script writes. An argument signature has one letter per argument byte
+(COVERAGE.md lists the letters); `said` has a variable number of word
+arguments and is marked "*".
+
+This is a host-side tool. Its output is part of agi16.exe.
+"""
+
+import re
+import sys
+
+ACTIONS = 175
+TESTS = 18
+
+
+def die(msg):
+    sys.stderr.write("gen-cmdtab: %s\n" % msg)
+    sys.exit(1)
+
+
+def read_tables(path):
+    actions, tests = {}, {}
+    section = None
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("## "):
+                section = line[3:].strip()
+                continue
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if not cells or not cells[0].isdigit():
+                continue
+            if section == "Actions":
+                num, name, args = int(cells[0]), cells[2], cells[3]
+                table = actions
+            elif section and section.startswith("Conditions"):
+                num, name, args = int(cells[0]), cells[1], cells[2]
+                table = tests
+            else:
+                continue
+            name = name.strip("`")
+            args = args.strip("`")
+            if args in ("—", "-", ""):
+                args = ""
+            if name == "said":
+                args = "*"
+            elif not re.fullmatch(r"[a-z]*", args):
+                die("%s: %s: bad argument signature %r" % (path, name, args))
+            if num in table:
+                die("%s: command %d listed twice" % (path, num))
+            table[num] = (name, args)
+    if sorted(actions) != list(range(ACTIONS)):
+        die("%s: expected actions 0-%d" % (path, ACTIONS - 1))
+    if sorted(tests) != list(range(1, TESTS + 1)):
+        die("%s: expected tests 1-%d" % (path, TESTS))
+    return actions, tests
+
+
+def entry(name, args):
+    return '    { "%s", "%s" },' % (name, args)
+
+
+def main():
+    path = sys.argv[1] if len(sys.argv) > 1 else "docs/COVERAGE.md"
+    actions, tests = read_tables(path)
+    out = [
+        "/*",
+        " * cmdtab.c - the logic command tables (cmdtab.h)",
+        " *",
+        " * Generated from docs/COVERAGE.md by scripts/gen-cmdtab. Do not edit:",
+        " * change the tables in COVERAGE.md and run `make cmdtab`.",
+        " */",
+        "",
+        '#include "cmdtab.h"',
+        "",
+        "const struct cmd cmd_actions[CMD_ACTIONS] = {",
+    ]
+    out += [entry(*actions[n]) for n in range(ACTIONS)]
+    out += [
+        "};",
+        "",
+        "/* Test 0 does not exist. */",
+        "const struct cmd cmd_tests[CMD_TESTS] = {",
+        '    { 0, "" },',
+    ]
+    out += [entry(*tests[n]) for n in range(1, TESTS + 1)]
+    out += ["};", ""]
+    sys.stdout.write("\n".join(out))
+
+
+main()

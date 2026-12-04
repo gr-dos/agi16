@@ -131,7 +131,7 @@ ARCHITECTURE.md, "Test design".
       minimum-machine DOSBox-X run, and the executable size gate.
 - [x] Pin the Questive fixtures; `scripts/agi-opcodes`, `opcodes.tsv`,
       `make check`.
-- [ ] Check every COVERAGE.md signature against the AGI Specs command
+- [x] Check every COVERAGE.md signature against the AGI Specs command
       reference.
 - [x] `tests/dos/state.exe`, and before-and-after state checks in
       `tests/run.sh`.
@@ -150,7 +150,10 @@ ARCHITECTURE.md, "Test design".
       scan, come with their modules. `/check`, and the first malformed
       fixtures (`scripts/make-malformed`).
 - [ ] `logic`: the load-time bytecode scan; the dispatcher; the M1
-      commands, tests and control codes; the call depth limit.
+      commands, tests and control codes; the call depth limit. *Done
+      except the commands that belong to other modules (pictures,
+      objects, text, input, sound), which are `[pending]` until those
+      modules exist. `/nogfx`, `/cycles` and `/trace` run it.*
 - [ ] `timer`: the INT 8 handler (60 Hz, BIOS chaining, EOI ownership),
       and the main loop with `v10`.
 - [ ] `pic`: all drawing commands and pens, and the flood fill with its
