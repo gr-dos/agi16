@@ -104,6 +104,8 @@ There are two differences:
   pinned toolchain
 - `VERSION`: the version, compiled in and printed by `--version`
 - `tests/run.sh`: the test suite, run under DOSBox-X by `make test`
+- `tests/dos/state.c`, `tests/dos/stateio.asm`: the machine-state
+  harness, a DOS program the suite runs before and after each step
 - `tests/fixtures/`: the pinned Questive games, with their provenance,
   checksums and the command report (`opcodes.tsv`)
 - `scripts/agi-opcodes`: lists the logic commands a game uses (for

@@ -242,20 +242,40 @@ windows, and the restoration of the area under a closed window.
 
 ### Machine-state harness
 
-`tests/dos/state.exe` is a small DOS program built with the same
-toolchain. It records:
+`tests/dos/state.c` (with `stateio.asm`) is a small DOS program built
+with the same toolchain, as `build/state.exe` by `make test`. It
+records:
 
 - the video mode;
 - the INT 8, 9, 1Ch, 23h and 24h vectors;
-- the PIT channel 0 reload value, measured by latching the counter
-  repeatedly and taking the maximum;
+- the PIT channel 0 reload value. The reload cannot be read, so the
+  counter is latched over two BIOS ticks and the largest value kept,
+  rounded up to a multiple of 1,024 because samples on a slow machine
+  are hundreds of counts apart: 65,536 at the BIOS rate, 20,480 at
+  agi16's 60 Hz. If the BIOS ticks stop, the measurement fails: the
+  record says `pit reload: failed` and `state` exits with status 2;
 - the speaker bits of port 61h;
-- the free conventional memory.
+- the free conventional memory: the largest free block, from INT 21h
+  function 48h.
 
-The test batch files run `state` before and after every agi16 run,
-including runs that end in a data error, Ctrl-Break or out of memory,
-and the host requires the two records to be identical. The exit status
-is checked as now.
+Every agi16 step in the test batch files runs through `run.bat`, which
+runs `state` before and after agi16, including runs that end in a usage
+error, a data error, Ctrl-Break or out of memory. The host requires
+`state` to have exited with status 0 both times, both records to be
+complete (exactly its nine lines, in order, each in its format, with a
+measured PIT reload), and the two to be identical. The state before step 1 on each machine
+must also be the BIOS's own (mode 3, 65,536, speaker off).
+
+**The harness is tested too.** `state /break:video`, `/break:pit`,
+`/break:speaker` and `/break:memory` each change one part of the state
+(mode 0Dh; 60 Hz; the speaker on; a 16-paragraph block left allocated
+under an owner that is no program), and the suite requires the record
+taken after each to differ in that line and no other. `state /restore`
+undoes them all, and the record after it must match the first.
+`state /ticks:0` makes the PIT measurement fail, and the suite requires
+two such records to be rejected although they are identical, as well as
+identical records that are truncated, malformed, have an extra line or
+a PIT reload of 0, or are missing.
 
 ### Oracles
 
