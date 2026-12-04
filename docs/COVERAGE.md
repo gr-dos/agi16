@@ -31,7 +31,7 @@ decoded, and `make check` catches any disagreement.
 | `VOL.n` | each resource has a 5-byte header: `12 34`, volume, little-endian 16-bit length | M1 (only `VOL.0` in the fixtures; several volumes later). A resource longer than 65,530 bytes is rejected (MEMORY.md). |
 | Logic | 16-bit bytecode length, bytecode, then the message section; messages XOR-encrypted with "Avis Durgan" | M1 |
 | Picture | vector commands `F0`-`FA`, ending with `FF` (colours, pens, lines, fill, plot) | M1 (everything Questive validates: `F0`-`FA` with every pen) |
-| View | loops → cels; each cel is run-length rows, has a transparent colour, and may be mirrored | M1 (including in-place mirroring of 2-loop views) |
+| View | loops → cels; each cel is run-length rows, has a transparent colour, and may be mirrored | M1 (including mirrored cels, drawn through a row buffer; the view is never modified) |
 | Sound | 4 little-endian voice offsets, then each voice's 5-byte notes (16-bit duration in 1/60 s ticks, 10-bit frequency divider, attenuation), ending with `FF FF`. The PC speaker plays the first voice only. | M1 (hand-written fixture; Questive cannot generate sound yet) |
 | `WORDS.TOK` | 26 letter offsets, then prefix-compressed words, each with a 16-bit group number | M1: load it (Questive's is empty); `said` later |
 | `OBJECT` | encrypted; animated object count, item names, starting rooms | M1 |

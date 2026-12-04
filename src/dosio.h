@@ -1,0 +1,39 @@
+/*
+ * dosio.h - the only gateway for DOS file I/O, and the critical-error
+ * (INT 24h) handler (docs/HARDWARE.md, "Critical errors")
+ *
+ * Every call clears the critical-error record first and checks it after
+ * DOS returns. If a critical error happened, the call has failed whatever
+ * DOS reported, and agi16 exits with a data error naming the file. Any
+ * other DOS error is also fatal, except "not found" from dosio_open.
+ * `make check` fails if a file outside dosio.c does file I/O.
+ */
+
+#ifndef AGI16_DOSIO_H
+#define AGI16_DOSIO_H
+
+/* Installs the INT 24h handler and reads the DOS version. Call once,
+   before any other dosio function. */
+void dosio_init(void);
+
+/* Opens path for reading. Returns the handle, or -1 if the file or its
+   directory does not exist. */
+int dosio_open(const char *path);
+
+/* Reads up to n bytes into buf. Returns the number read (less than n
+   only at the end of the file). */
+unsigned dosio_read(int h, void __far *buf, unsigned n, const char *path);
+
+/* Moves the file pointer to off from the start of the file. */
+void dosio_seek(int h, unsigned long off, const char *path);
+
+/* The length of the file. Leaves the file pointer at the start. */
+unsigned long dosio_size(int h, const char *path);
+
+void dosio_close(int h, const char *path);
+
+/* Test switches (docs/ARCHITECTURE.md, "Switches") */
+extern unsigned dosio_fault_read;   /* /fault:read:N; 0 = none */
+void dosio_int24test(void);         /* /int24test; prints, then exits */
+
+#endif

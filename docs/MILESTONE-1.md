@@ -136,13 +136,17 @@ ARCHITECTURE.md, "Test design".
 - [ ] `debug`: `/keys`, `/cycles`, `/dump`, `/capture`, `/fast`,
       `/nogfx`; the dump format document; `scripts/dump-diff`.
 - [ ] `main`: exit statuses, and `machine_restore()` with the
-      installation bitmask and INT 23h.
-- [ ] `dosio` and the INT 24h handler (never Abort or Retry); the CI
+      installation bitmask and INT 23h. *The statuses, the bitmask and
+      the Ctrl-Break handler are in; each module adds its restore step.
+      Ctrl-Break still needs a test.*
+- [x] `dosio` and the INT 24h handler (never Abort or Retry); the CI
       check that file I/O goes only through `dosio`; `/int24test` and
       `/fault:read:N`.
-- [ ] `res` and `heap`: DIR and VOL readers with every check in
+- [x] `res` and `heap`: DIR and VOL readers with every check in
       ARCHITECTURE.md, decryption, `OBJECT`, `WORDS.TOK`, `RES_MAX`,
-      accounting.
+      accounting. The checks of views and sounds, and the bytecode
+      scan, come with their modules. `/check`, and the first malformed
+      fixtures (`scripts/make-malformed`).
 - [ ] `logic`: the load-time bytecode scan; the dispatcher; the M1
       commands, tests and control codes; the call depth limit.
 - [ ] `timer`: the INT 8 handler (60 Hz, BIOS chaining, EOI ownership),
