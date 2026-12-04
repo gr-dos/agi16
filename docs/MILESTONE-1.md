@@ -59,8 +59,12 @@ The interpreter must also do, without any logic code:
 - the "Press ENTER to quit. Press ESC to keep playing." prompt for
   `quit(0)`
 
-Questive's `docs/agi-backend.md` records the 2.936 details of `%`
-handling, mirroring and the start position. agi16 must match them.
+Questive's `docs/agi-backend.md` records observed 2.936 details, for
+example how `%` sequences display and where an object may start, and
+agi16 must match the observed behaviour. Where that document describes
+Sierra's source code (for example the mirroring routine), agi16 does not
+use the description. It establishes the behaviour independently
+(LICENSE-PROVENANCE.md, "Decision").
 
 ## Exit criteria
 
@@ -69,9 +73,8 @@ it says otherwise. "Dump", "capture" and "state" are defined in
 ARCHITECTURE.md, "Test design".
 
 1. **Docs.** The documents in this directory are reviewed and merged.
-   Decided: EGA first with CGA as a stretch goal, sound required, JWasm.
-   Still open: the policy on reading Sierra's recovered source
-   (LICENSE-PROVENANCE.md).
+   Decided: EGA first with CGA as a stretch goal, sound required, JWasm,
+   and Sierra's recovered source is not read (LICENSE-PROVENANCE.md).
 2. **Repository.** `gr-dos/agi16` exists, from the hello16 template, with
    protected `main` and CI. *Done.*
 3. **Fixture baseline.** `make check` passes: the checksums match, and
@@ -118,8 +121,8 @@ ARCHITECTURE.md, "Test design".
 
 ## Tasks
 
-- [ ] Review and merge these documents; record the decision on Sierra's
-      recovered source.
+- [x] Record the decision on Sierra's recovered source: not read.
+- [ ] Review and merge these documents.
 - [x] Create `gr-dos/agi16` from hello16. Switch to the large model and
       LIBC16L, and add JWasm.
 - [x] `--info` (memory, DOS version, video mode, EGA), the

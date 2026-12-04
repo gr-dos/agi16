@@ -41,9 +41,10 @@ A `VOL` header's 16-bit length allows up to 65,535 bytes, so agi16:
   allocating, and rejects a longer resource with a data error naming the
   resource ("picture 12: 65,533 bytes, larger than 65,530"), never a
   crash or a truncated load;
-- allocates exactly the resource's length. Decryption and view mirroring
-  work in place, and the mirror routine's 2,048-byte row buffer is a
-  separate fixed buffer, so no resource needs extra bytes.
+- allocates exactly the resource's length. Decryption works in place,
+  and views are never modified (mirrored cels are drawn through a
+  160-byte row buffer, ARCHITECTURE.md), so no resource needs extra
+  bytes.
 
 No real AGI resource is known to come near this limit. Huge pointers and
 resources split across segments are not needed and are not implemented.
@@ -75,11 +76,11 @@ temporary allocations, and the resource heap.
 | Flood-fill span stack | 4,096 | fixed size. On overflow the fill falls back to rescanning, which is slower but bounded; it never grows |
 | Animated object table | count × ~48 | the count comes from `OBJECT`: 16 in the fixtures (768); Sierra games use more |
 | Logic call stack and parser scratch | ~512 | the call depth limit is in ARCHITECTURE.md |
-| View mirror row buffer | 2,048 | the original's limit, which Questive also enforces |
+| Cel row buffer | 160 | one decoded row of a cel, for drawing mirrored cels |
 | Text: message formatting buffer | ~1,024 | `%` substitutions, wrapping |
 
-Fixed total, with 16 objects: about **113,900 bytes with 64 KB of code**,
-or **88,400 with 40 KB**.
+Fixed total, with 16 objects: about **112,100 bytes with 64 KB of code**,
+or **86,500 with 40 KB**.
 
 ### Peak temporary (allocated and freed within one operation)
 
@@ -99,8 +100,8 @@ ARCHITECTURE.md).
 
 | Code size | Heap before overhead | After a 10% fragmentation and metadata reserve, and 4 KB of peak temporaries |
 |---|---:|---:|
-| 64 KB | ~92,400 | **~79,100** |
-| 40 KB | ~117,900 | **~102,000** |
+| 64 KB | ~94,300 | **~80,800** |
+| 40 KB | ~119,800 | **~103,700** |
 
 That heap holds every loaded resource (logics, views, sounds, and a
 picture while it is drawn), plus the saved backgrounds under animated

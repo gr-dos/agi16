@@ -11,7 +11,7 @@
 | `logic` | bytecode interpreter: action dispatch table, conditions (`if`, `not`, `or`, `else`), `call` / `return` with a bounded depth, `new.room` |
 | `state` | variables, flags, strings, controllers, key map, special variables and flags (`v0` room, `v10` delay, `f5` new room, `f9` sound, ...) |
 | `pic` | picture interpreter: vector drawing, flood fill (with a fixed span stack), pens, drawing into the packed buffer |
-| `view` | view and cel decoding, cel mirroring (the in-place flip, MILESTONE-1.md) |
+| `view` | view and cel decoding; mirrored cels are drawn by decoding each row into a 160-byte row buffer and drawing it reversed, so the resource is never modified |
 | `obj` | animated objects: placement (nearest good position), motion, cycling, priority, control lines, horizon, collision, update lists, saved backgrounds (below) |
 | `text` | message windows, `print` / `display`, the status line, the input line, `%` substitutions (Questive records the 2.936 quirks) |
 | `input` | keyboard via INT 16h, `set.key` controllers, parser (`said`) |
@@ -110,8 +110,8 @@ open, game-area blits are clipped against it. Closing it blits the
 packed buffer back over its rectangle. No save buffer is needed.
 
 **Workspace** (MEMORY.md): the packed buffer (26,880 bytes), the blit
-table (512), the flood-fill span stack (4,096), the mirror row buffer
-(2,048), and the saved backgrounds, which come from the heap.
+table (512), the flood-fill span stack (4,096), the cel row buffer
+(160), and the saved backgrounds, which come from the heap.
 
 ## Malformed input
 
@@ -127,7 +127,7 @@ loads is checked then.
 | Logic | bytecode length ≤ resource; **a full scan of the bytecode**: every command known (COVERAGE.md), operands within the bytecode, every `if` / `else` / `goto` destination inside the bytecode, `or` and `not` well nested, `said` word counts within bounds; message table within the resource; every message NUL-terminated within the resource | load |
 | Logic, at run time | message numbers (including `print.v`) exist; object, view, picture, sound, string and controller numbers are in range; `call` depth ≤ 32 (2.936's real limit to be observed) | when executed |
 | Picture | every command known; arguments complete; coordinates are clamped to 159 × 167, so nothing is written outside the buffer (2.936's handling of out-of-range values is to be observed); the fill uses its fixed span stack | while drawing |
-| View | loop and cel offsets within the resource; cel width 1-160 and height 1-168; each RLE row stays within the cel width and the resource; mirroring fits the cel and the 2,048-byte buffer | load |
+| View | loop and cel offsets within the resource; cel width 1-160 and height 1-168; each RLE row stays within the cel width and the resource; a mirrored cel's source loop exists | load |
 | Sound | the four voice offsets within the resource; every voice ends with `FF FF` within the resource | load |
 | `OBJECT`, `WORDS.TOK` | every offset and string within the file | start-up |
 
