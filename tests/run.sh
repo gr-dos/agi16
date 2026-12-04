@@ -15,7 +15,7 @@
 # because the DOSBox-X shell opens the redirection even when the test is
 # false.
 #
-# Steps 1-19 and 40-79 run on DOSBox-X's default machine (SVGA, so EGA
+# Steps 1-19 and 40-99 run on DOSBox-X's default machine (SVGA, so EGA
 # is present); steps 20-29 run with machine=cga, where agi16 must find no
 # EGA; steps 30-39 run on the advertised minimum (docs/HARDWARE.md): an
 # 8086 CPU (cputype=8086, which rejects later instructions) at roughly
@@ -68,7 +68,12 @@ python3 -I "$top/scripts/make-malformed" bad "$top/tests/fixtures" . || exit 2
 # "Malformed input"); each one's message is checked below.
 malformed="nologdir dirlen novol diroff magic volbyte toobig trunc codelen
 msgtab msgnul objname wordoff objtab wmid wnum wzero wpad wprefix wlong
-wdigit"
+wdigit lunkact lunktest largs lskip lmid lback lor lnot lsaid"
+# (steps 50-79 are full; lbigsaid is step 86, after the run failures)
+
+# Logics that pass the load-time scan but fail when run, in step order
+# from 80.
+runfail="rdeep rmsg rnoimp rnolog robj rhas"
 
 cat > rc.bat <<'EOS'
 @echo off
@@ -149,6 +154,7 @@ call run 11 /check /errout /fault:read:8 hello
 rem --- bad switches
 call run 12 /bogus
 call run 13 /fault:read:x
+call run 14 /nogfx /cycles:0
 rem --- every resource of each fixture loads and checks
 call run 40 /check hello
 call run 41 /check room
@@ -157,6 +163,10 @@ call run 43 /check world
 rem --- the hand-written games: a real dictionary, and a peak past 64 KiB
 call run 44 /check words
 call run 45 /check big
+rem --- the logic interpreter without video, traced
+call run 46 /nogfx /cycles:2 /trace hello
+call run 47 /nogfx /cycles:3 /trace world
+call run 48 /nogfx /cycles:1 /trace control
 rem --- malformed input
 EOS
 step=50
@@ -164,6 +174,12 @@ for case in $malformed; do
     printf 'call run %d /check /errout bad\\%s\n' "$step" "$case" >> ega.bat
     step=$((step + 1))
 done
+step=80
+for case in $runfail; do
+    printf 'call run %d /nogfx /cycles:2 /errout bad\\%s\n' "$step" "$case" >> ega.bat
+    step=$((step + 1))
+done
+printf 'call run 86 /check /errout bad\\lbigsaid\n' >> ega.bat
 
 cat > cga.bat <<'EOS'
 @echo off
@@ -182,6 +198,7 @@ call run 32 /int24test
 call run 33 /check /errout /fault:read:8 hello
 rem --- the largest fixture in 256 KB on an 8086
 call run 34 /check world
+call run 35 /nogfx /cycles:3 world
 EOS
 
 # dosbox MACHINE BATCH [-set SETTING]...
@@ -425,17 +442,20 @@ rc 12 1
 expect 12 < /dev/null
 rc 13 1
 expect 13 < /dev/null
+rc 14 1
+expect 14 < /dev/null
 
 # /check: the sizes are the VOL headers' lengths, as scripts/agi-opcodes
 # reads them; the heap peak is the four directory files, OBJECT,
-# WORDS.TOK and the largest resource
+# WORDS.TOK and the largest resource, plus for a logic the load-time
+# scan's bitmap (a bit per byte of bytecode, rounded up)
 rc 40 0
 expect 40 <<'EOS'
 logic 0: 34 bytes
 logic 1: 32 bytes
 objects: 1, animated: 16
 words: 0
-heap peak: 101 bytes
+heap peak: 105 bytes
 EOS
 rc 41 0
 expect 41 <<'EOS'
@@ -478,15 +498,98 @@ expect 44 <<'EOS'
 logic 0: 6 bytes
 objects: 1, animated: 16
 words: 7
-heap peak: 119 bytes
+heap peak: 120 bytes
 EOS
-# 3 (LOGDIR) + 8 (OBJECT) + 53 (WORDS.TOK) + 65,530 (logic 0)
+# 3 (LOGDIR) + 8 (OBJECT) + 53 (WORDS.TOK) + 65,530 (logic 0) + 8,191
+# (the scan's bitmap of logic 0's 65,525 bytes of bytecode)
 rc 45 0
 expect 45 <<'EOS'
 logic 0: 65530 bytes
 objects: 1, animated: 16
 words: 0
-heap peak: 65594 bytes
+heap peak: 73785 bytes
+EOS
+
+# the interpreter without video: the commands of modules not written yet
+# are marked [pending]. Each trace was checked by hand against the
+# bytecode, and the messages against scripts/agi-opcodes' decryption.
+rc 46 0
+expect 46 <<'EOS'
+1 0:0000 if (!isset(f200)) -> true
+1 0:0007 set(f200)
+1 0:0009 assignn(v10,2)
+1 0:000C set.key(0,44,c1) [pending]
+1 0:0010 new.room(1)
+2 0:0000 if (!isset(f200)) -> false
+2 0:0012 if (controller(c1)) -> false
+2 0:001A call.v(v0)
+2 1:0000 if (isset(f5)) -> true
+2 1:0006 print(m1) "Hello, World!" [pending]
+2 1:0008 quit(1)
+EOS
+rc 47 0
+expect 47 <<'EOS'
+1 0:0000 if (!isset(f200)) -> true
+1 0:0007 set(f200)
+1 0:0009 assignn(v10,2)
+1 0:000C set.key(0,44,c1) [pending]
+1 0:0010 set(f201)
+1 0:0012 new.room(1)
+2 0:0000 if (!isset(f200)) -> false
+2 0:0014 if (controller(c1)) -> false
+2 0:001C call.v(v0)
+2 1:0000 if (isset(f5)) -> true
+2 1:0006 assignn(v200,0)
+2 1:0009 load.pic(v200)
+2 1:000B draw.pic(v200) [pending]
+2 1:000D discard.pic(v200)
+2 1:000F animate.obj(o0) [pending]
+2 1:0011 load.view(0)
+2 1:0013 set.view(o0,0) [pending]
+2 1:0016 if (isset(f201)) -> true
+2 1:001C reset(f201)
+2 1:001E position(o0,80,140) [pending]
+2 1:0022 draw(o0) [pending]
+2 1:0024 show.pic() [pending]
+2 1:0025 print(m1) "You are on a sandy beach on Gull Island. Above you, the old lighthouse stands on its headland." [pending]
+2 1:0027 if (equaln(v2,2)) -> false
+2 1:0030 return()
+2 0:001E return()
+3 0:0000 if (!isset(f200)) -> false
+3 0:0014 if (controller(c1)) -> false
+3 0:001C call.v(v0)
+3 1:0000 if (isset(f5)) -> false
+3 1:0027 if (equaln(v2,2)) -> false
+3 1:0030 return()
+3 0:001E return()
+EOS
+# scripts/make-fixtures' CONTROL: each branch sets its own variable.
+# Tests in [brackets] were skipped by short-circuiting; has is not
+# implemented, so had it run, agi16 would have stopped (step 85, rhas)
+rc 48 0
+expect 48 <<'EOS'
+1 0:0000 if ((isset(f5) || [isset(f6)])) -> true
+1 0:000A assignn(v50,1)
+1 0:000D goto 0013
+1 0:0013 if ((isset(f6) || equaln(v0,1))) -> false
+1 0:0024 assignn(v51,2)
+1 0:0027 if (!isset(f6) && (equaln(v0,9) || !isset(f7))) -> true
+1 0:0036 assignn(v52,1)
+1 0:0039 if (isset(f6) && ([isset(f5)])) -> false
+1 0:0049 assignn(v53,2)
+1 0:004C if () -> true
+1 0:0050 assignn(v54,1)
+1 0:0053 goto 005C
+1 0:005C goto 0056
+1 0:0056 assignn(v55,1)
+1 0:0059 goto 005F
+1 0:005F if (isset(f6) && [has(i0)]) -> false
+1 0:006A if ((isset(f5) || [has(i0)]) && equaln(v0,0)) -> true
+1 0:0077 assignn(v57,1)
+1 0:007A if (isset(f6) && ([has(i0)] || [isset(f5)])) -> false
+1 0:0089 if ((!isset(f5) || isset(f5))) -> true
+1 0:0094 assignn(v59,1)
+1 0:0097 return()
 EOS
 
 # malformed input: status 2, and the message naming the problem. The
@@ -527,6 +630,22 @@ EOS
     wprefix)  printf '%s\n' 'agi16: bad\wprefix\WORDS.TOK: word 1 shares more characters than the word before' ;;
     wlong)    printf '%s\n' 'agi16: bad\wlong\WORDS.TOK: word 0 is longer than 64 characters' ;;
     wdigit)   printf '%s\n' 'agi16: bad\wdigit\WORDS.TOK: word 1 does not start with a letter' ;;
+    lunkact)  printf '%s\n' 'agi16: logic 0, offset 0x0000: unknown action command 176' ;;
+    lunktest) printf '%s\n' 'agi16: logic 0, offset 0x0001: unknown test command 19' ;;
+    largs)    printf '%s\n' 'agi16: logic 0, offset 0x0000: the arguments run past the end of the bytecode' ;;
+    lskip)    printf '%s\n' 'agi16: logic 0, offset 0x0000: jumps outside the bytecode' ;;
+    lmid)     printf '%s\n' 'agi16: logic 0, offset 0x0000: jumps into the middle of a command at offset 4' ;;
+    lback)    printf '%s\n' 'agi16: logic 0, offset 0x0000: jumps outside the bytecode' ;;
+    lor)      printf '%s\n' 'agi16: logic 0, offset 0x0004: an or is not closed' ;;
+    lnot)     printf '%s\n' 'agi16: logic 0, offset 0x0002: not is not followed by a test' ;;
+    lsaid)    printf '%s\n' 'agi16: logic 0, offset 0x0001: the arguments run past the end of the bytecode' ;;
+    rdeep)    printf '%s\n' 'agi16: logic 0, offset 0x0000: more than 32 logics deep in calls' ;;
+    rmsg)     printf '%s\n' 'agi16: logic 0, offset 0x0000: message 3 does not exist' ;;
+    rnoimp)   printf '%s\n' 'agi16: logic 0, offset 0x0000: action command increment is not implemented yet' ;;
+    rnolog)   printf '%s\n' 'agi16: logic 5: not in LOGDIR' ;;
+    rhas)     printf '%s\n' 'agi16: logic 0, offset 0x0003: test command has is not implemented yet' ;;
+    lbigsaid) printf '%s\n' 'agi16: logic 0, offset 0xFF79: the arguments run past the end of the bytecode' ;;
+    robj)     printf '%s\n' 'agi16: logic 0, offset 0x0000: animate.obj: object 20 does not exist' ;;
     wordoff)  printf '%s\n' 'agi16: bad\wordoff\WORDS.TOK: the offset of letter 0 is not within the file' ;;
     esac
 }
@@ -538,6 +657,18 @@ $(malformed_expect "$case")
 EOS
     step=$((step + 1))
 done
+step=80
+for case in $runfail; do
+    rc $step 2
+    expect $step <<EOS
+$(malformed_expect "$case")
+EOS
+    step=$((step + 1))
+done
+rc 86 2
+expect 86 <<EOS
+$(malformed_expect lbigsaid)
+EOS
 
 # CGA: no EGA, so agi16 refuses to run
 rc 20 0
@@ -555,7 +686,7 @@ logic 0: 34 bytes
 logic 1: 32 bytes
 objects: 1, animated: 16
 words: 0
-heap peak: 101 bytes
+heap peak: 105 bytes
 EOS
 
 # the advertised minimum: 8086, 256 KB, DOS 2.11, EGA
@@ -588,6 +719,8 @@ rc 34 0
 expect 34 <<EOS
 $(world_check)
 EOS
+rc 35 0
+expect 35 < /dev/null
 
 # ------------------------------------------------------------------
 

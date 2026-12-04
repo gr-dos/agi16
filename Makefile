@@ -6,6 +6,7 @@
 #   make test                    build tests/dos/state.exe as build/state.exe
 #                                and run tests/run.sh under DOSBox-X
 #   make check                   check the fixture baseline (host only)
+#   make cmdtab                  regenerate src/cmdtab.c from docs/COVERAGE.md
 #   make fixtures-report         regenerate tests/fixtures/opcodes.tsv
 #                                and SHA256SUMS after updating fixtures
 #
@@ -90,16 +91,24 @@ test: agi16.exe build/state.exe
 # the command report regenerates identically.
 FIXTURES := hello room ego world
 
-# It also checks that only src/dosio.c does file I/O, so that every DOS
+# It also checks that src/cmdtab.c is what scripts/gen-cmdtab makes of
+# docs/COVERAGE.md, that bad command tables are rejected
+# (tests/host/tables.sh), and that only src/dosio.c does file I/O, so that every DOS
 # file call is checked for critical errors (docs/HARDWARE.md).
 FILE_IO := \b(_dos_(open|creat|read|write|close)|fopen|freopen|open|creat|read|write|lseek|close|remove|unlink|rename|chsize)[[:space:]]*\(
 
 check:
 	@! grep -nE '$(FILE_IO)' $(filter-out src/dosio.c,$(wildcard src/*.c)) \
 	  || { echo "file I/O outside src/dosio.c (docs/HARDWARE.md, \"Critical errors\")" >&2; exit 1; }
+	python3 -I scripts/gen-cmdtab docs/COVERAGE.md | diff -u src/cmdtab.c - \
+	  || { echo "src/cmdtab.c is out of date: make cmdtab" >&2; exit 1; }
+	sh tests/host/tables.sh
 	cd tests/fixtures && sha256sum --quiet -c SHA256SUMS
 	python3 -I scripts/agi-opcodes $(addprefix tests/fixtures/,$(FIXTURES)) \
 	  | diff -u tests/fixtures/opcodes.tsv -
+
+cmdtab:
+	python3 -I scripts/gen-cmdtab docs/COVERAGE.md > src/cmdtab.c
 
 fixtures-report:
 	python3 -I scripts/agi-opcodes $(addprefix tests/fixtures/,$(FIXTURES)) \
@@ -110,4 +119,4 @@ fixtures-report:
 clean:
 	rm -rf build/obj build/state.exe agi16.exe agi16.map *.err
 
-.PHONY: test check fixtures-report clean
+.PHONY: test check cmdtab fixtures-report clean

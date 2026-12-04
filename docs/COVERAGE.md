@@ -8,8 +8,11 @@ Plan column: **M1** = needed by milestone 1. That is the commands the
 pinned Questive fixtures use (`tests/fixtures/opcodes.tsv`, produced from
 the fixtures themselves by `scripts/agi-opcodes`), plus PC speaker sound,
 which milestone 1 requires and which has its own hand-written fixture.
-Blank = later. The status of each command is tracked in this file as it
-is implemented.
+Blank = later. The status of each command is tracked in this column as
+it is implemented ("done"). A command that is not implemented yet stops
+agi16 with "... is not implemented yet" (status 2) when it runs; the M1
+commands of modules not written yet are skipped under `/nogfx` instead
+(ARCHITECTURE.md).
 
 There are three separate levels of compatibility:
 
@@ -46,36 +49,67 @@ any logic, and are covered by hand-written fixtures.
 
 | # | Command | Args | Plan |
 |---:|---|---|---|
-| 1 | `equaln` | `vn` | M1 |
+| 1 | `equaln` | `vn` | M1: done |
 | 2 | `equalv` | `vv` | |
 | 3 | `lessn` | `vn` | |
 | 4 | `lessv` | `vv` | |
 | 5 | `greatern` | `vn` | |
 | 6 | `greaterv` | `vv` | |
-| 7 | `isset` | `n` | M1 |
+| 7 | `isset` | `f` | M1: done |
 | 8 | `issetv` | `v` | |
-| 9 | `has` | `n` | |
-| 10 | `obj.in.room` | `nv` | |
-| 11 | `posn` | `nnnnn` | |
-| 12 | `controller` | `n` | M1 |
+| 9 | `has` | `i` | |
+| 10 | `obj.in.room` | `iv` | |
+| 11 | `posn` | `onnnn` | |
+| 12 | `controller` | `c` | M1: always false until `input` |
 | 13 | `have.key` | — | |
 | 14 | `said` | variable | |
 | 15 | `compare.strings` | `ss` | |
-| 16 | `obj.in.box` | `nnnnn` | |
-| 17 | `center.posn` | `nnnnn` | |
-| 18 | `right.posn` | `nnnnn` | |
+| 16 | `obj.in.box` | `onnnn` | |
+| 17 | `center.posn` | `onnnn` | |
+| 18 | `right.posn` | `onnnn` | |
 
 ## Actions
 
 2.936 has 175 action commands, numbered 0-174 (`00`-`AE`). Number 175
 (`AF`) is Apple IIgs only, and 176 and up are AGI3 only. Sierra's
 debugging name table covers only 169 entries, so later names are the
-community's. Argument letters: `n` number, `v` variable, `s` string.
-Names and argument signatures were taken from ScummVM's `opcodes.cpp`
-table (facts about the format only, no code; see LICENSE-PROVENANCE.md).
-**They have not yet been checked entry by entry against the AGI Specs
-command reference.** That check is a milestone 1 task. The M1 entries
-are also confirmed by decoding the fixtures.
+community's.
+
+**Argument letters**, one per argument byte, as the AGI Specs use them:
+`n` number, `v` variable, `f` flag, `m` message, `o` animated object,
+`i` inventory item, `s` string, `w` word, `c` controller. `said` alone
+has a variable number of 16-bit word numbers. The interpreter's command
+table, `src/cmdtab.c`, is generated from these tables
+(`scripts/gen-cmdtab`), and it uses the letters for the run-time range
+checks and the trace (ARCHITECTURE.md).
+
+**Source and check (2026-12-04).** The names and signatures were first
+taken from ScummVM's `opcodes.cpp` table (facts about the format only,
+no code; see LICENSE-PROVENANCE.md). They have now been checked entry
+by entry against the AGI Specifications v3.2 (Tables 6-1 and 6-2 and
+the Logic chapter, in the ScummVM wiki copy). Every argument count
+agreed except `get.string` and `set.simple`. The letters come from the
+spec. Where the spec's own parts disagree, the table follows the Logic
+chapter's prose and Peter Kelly's `agicommands.pas`, which the spec
+names as part of its distribution:
+
+- `get.string`: 5 arguments, `smnnn` (the table's row says 2, the prose
+  `get.string(n,m,x,y,l)`).
+- `clear.lines`: `nnn`, the third a colour (the table says a message).
+- `get.num`: `mv`, the prompt a message (the table says a string).
+- `set.key`: `nnc`, the third a controller.
+- `move.obj`, `move.obj.v`, `follow.ego`, `block` and `put`: the table
+  cuts off their types; `onnnf`, `ovvnf`, `onf`, `nnnn` and `iv` are from
+  `agicommands.pas`, and agree with the prose.
+- `print.at.v`: `vnnn` (the table); `agicommands.pas` says `mvvv`. To
+  be settled by a fixture when it is implemented.
+- `set.simple` (170): 1 argument of unknown type, kept as `n`.
+- Number 10 is `rindirect` in the spec. Numbers 157, 159 and 160 are
+  `set.menu.member`, `enable.member` and `disable.member` in the wiki
+  copy, and the names below in the original HTML and
+  `agicommands.pas`.
+
+The M1 entries are also confirmed by decoding the fixtures.
 
 Argument differences by version that matter to 2.936: `quit` takes 1
 argument (0 only in 2.089), and `print.at` / `print.at.v` take 4
@@ -83,128 +117,128 @@ argument (0 only in 2.089), and `print.at` / `print.at.v` take 4
 
 | # | Hex | Command | Args | Plan |
 |---:|---|---|---|---|
-| 0 | 00 | `return` | — | M1 |
+| 0 | 00 | `return` | — | M1: done |
 | 1 | 01 | `increment` | `v` |  |
 | 2 | 02 | `decrement` | `v` |  |
-| 3 | 03 | `assignn` | `vn` | M1 |
+| 3 | 03 | `assignn` | `vn` | M1: done |
 | 4 | 04 | `assignv` | `vv` |  |
 | 5 | 05 | `addn` | `vn` |  |
 | 6 | 06 | `addv` | `vv` |  |
 | 7 | 07 | `subn` | `vn` |  |
 | 8 | 08 | `subv` | `vv` |  |
 | 9 | 09 | `lindirectv` | `vv` |  |
-| 10 | 0A | `lindirect` | `vv` |  |
+| 10 | 0A | `rindirect` | `vv` |  |
 | 11 | 0B | `lindirectn` | `vn` |  |
-| 12 | 0C | `set` | `n` | M1 |
-| 13 | 0D | `reset` | `n` | M1 |
-| 14 | 0E | `toggle` | `n` |  |
+| 12 | 0C | `set` | `f` | M1: done |
+| 13 | 0D | `reset` | `f` | M1: done |
+| 14 | 0E | `toggle` | `f` |  |
 | 15 | 0F | `set.v` | `v` |  |
 | 16 | 10 | `reset.v` | `v` |  |
 | 17 | 11 | `toggle.v` | `v` |  |
-| 18 | 12 | `new.room` | `n` | M1 |
+| 18 | 12 | `new.room` | `n` | M1: rooms and resources done; objects and sound with their modules |
 | 19 | 13 | `new.room.v` | `v` |  |
 | 20 | 14 | `load.logics` | `n` |  |
 | 21 | 15 | `load.logics.v` | `v` |  |
-| 22 | 16 | `call` | `n` |  |
-| 23 | 17 | `call.v` | `v` | M1 |
-| 24 | 18 | `load.pic` | `v` | M1 |
+| 22 | 16 | `call` | `n` | done |
+| 23 | 17 | `call.v` | `v` | M1: done |
+| 24 | 18 | `load.pic` | `v` | M1: done |
 | 25 | 19 | `draw.pic` | `v` | M1 |
 | 26 | 1A | `show.pic` | — | M1 |
-| 27 | 1B | `discard.pic` | `v` | M1 |
+| 27 | 1B | `discard.pic` | `v` | M1: done |
 | 28 | 1C | `overlay.pic` | `v` |  |
 | 29 | 1D | `show.pri.screen` | — |  |
-| 30 | 1E | `load.view` | `n` | M1 |
+| 30 | 1E | `load.view` | `n` | M1: done |
 | 31 | 1F | `load.view.v` | `v` |  |
 | 32 | 20 | `discard.view` | `n` |  |
-| 33 | 21 | `animate.obj` | `n` | M1 |
+| 33 | 21 | `animate.obj` | `o` | M1 |
 | 34 | 22 | `unanimate.all` | — |  |
-| 35 | 23 | `draw` | `n` | M1 |
-| 36 | 24 | `erase` | `n` |  |
-| 37 | 25 | `position` | `nnn` | M1 |
-| 38 | 26 | `position.v` | `nvv` |  |
-| 39 | 27 | `get.posn` | `nvv` |  |
-| 40 | 28 | `reposition` | `nvv` |  |
-| 41 | 29 | `set.view` | `nn` | M1 |
-| 42 | 2A | `set.view.v` | `nv` |  |
-| 43 | 2B | `set.loop` | `nn` |  |
-| 44 | 2C | `set.loop.v` | `nv` |  |
-| 45 | 2D | `fix.loop` | `n` |  |
-| 46 | 2E | `release.loop` | `n` |  |
-| 47 | 2F | `set.cel` | `nn` |  |
-| 48 | 30 | `set.cel.v` | `nv` |  |
-| 49 | 31 | `last.cel` | `nv` |  |
-| 50 | 32 | `current.cel` | `nv` |  |
-| 51 | 33 | `current.loop` | `nv` |  |
-| 52 | 34 | `current.view` | `nv` |  |
-| 53 | 35 | `number.of.loops` | `nv` |  |
-| 54 | 36 | `set.priority` | `nn` |  |
-| 55 | 37 | `set.priority.v` | `nv` |  |
-| 56 | 38 | `release.priority` | `n` |  |
-| 57 | 39 | `get.priority` | `nn` |  |
-| 58 | 3A | `stop.update` | `n` |  |
-| 59 | 3B | `start.update` | `n` |  |
-| 60 | 3C | `force.update` | `n` |  |
-| 61 | 3D | `ignore.horizon` | `n` |  |
-| 62 | 3E | `observe.horizon` | `n` |  |
+| 35 | 23 | `draw` | `o` | M1 |
+| 36 | 24 | `erase` | `o` |  |
+| 37 | 25 | `position` | `onn` | M1 |
+| 38 | 26 | `position.v` | `ovv` |  |
+| 39 | 27 | `get.posn` | `ovv` |  |
+| 40 | 28 | `reposition` | `ovv` |  |
+| 41 | 29 | `set.view` | `on` | M1 |
+| 42 | 2A | `set.view.v` | `ov` |  |
+| 43 | 2B | `set.loop` | `on` |  |
+| 44 | 2C | `set.loop.v` | `ov` |  |
+| 45 | 2D | `fix.loop` | `o` |  |
+| 46 | 2E | `release.loop` | `o` |  |
+| 47 | 2F | `set.cel` | `on` |  |
+| 48 | 30 | `set.cel.v` | `ov` |  |
+| 49 | 31 | `last.cel` | `ov` |  |
+| 50 | 32 | `current.cel` | `ov` |  |
+| 51 | 33 | `current.loop` | `ov` |  |
+| 52 | 34 | `current.view` | `ov` |  |
+| 53 | 35 | `number.of.loops` | `ov` |  |
+| 54 | 36 | `set.priority` | `on` |  |
+| 55 | 37 | `set.priority.v` | `ov` |  |
+| 56 | 38 | `release.priority` | `o` |  |
+| 57 | 39 | `get.priority` | `ov` |  |
+| 58 | 3A | `stop.update` | `o` |  |
+| 59 | 3B | `start.update` | `o` |  |
+| 60 | 3C | `force.update` | `o` |  |
+| 61 | 3D | `ignore.horizon` | `o` |  |
+| 62 | 3E | `observe.horizon` | `o` |  |
 | 63 | 3F | `set.horizon` | `n` |  |
-| 64 | 40 | `object.on.water` | `n` |  |
-| 65 | 41 | `object.on.land` | `n` |  |
-| 66 | 42 | `object.on.anything` | `n` |  |
-| 67 | 43 | `ignore.objs` | `n` |  |
-| 68 | 44 | `observe.objs` | `n` |  |
-| 69 | 45 | `distance` | `nnv` |  |
-| 70 | 46 | `stop.cycling` | `n` |  |
-| 71 | 47 | `start.cycling` | `n` |  |
-| 72 | 48 | `normal.cycle` | `n` |  |
-| 73 | 49 | `end.of.loop` | `nn` |  |
-| 74 | 4A | `reverse.cycle` | `n` |  |
-| 75 | 4B | `reverse.loop` | `nn` |  |
-| 76 | 4C | `cycle.time` | `nv` |  |
-| 77 | 4D | `stop.motion` | `n` |  |
-| 78 | 4E | `start.motion` | `n` |  |
-| 79 | 4F | `step.size` | `nv` |  |
-| 80 | 50 | `step.time` | `nv` |  |
-| 81 | 51 | `move.obj` | `nnnnn` |  |
-| 82 | 52 | `move.obj.v` | `nvvvv` |  |
-| 83 | 53 | `follow.ego` | `nnn` |  |
-| 84 | 54 | `wander` | `n` |  |
-| 85 | 55 | `normal.motion` | `n` |  |
-| 86 | 56 | `set.dir` | `nv` |  |
-| 87 | 57 | `get.dir` | `nv` |  |
-| 88 | 58 | `ignore.blocks` | `n` |  |
-| 89 | 59 | `observe.blocks` | `n` |  |
+| 64 | 40 | `object.on.water` | `o` |  |
+| 65 | 41 | `object.on.land` | `o` |  |
+| 66 | 42 | `object.on.anything` | `o` |  |
+| 67 | 43 | `ignore.objs` | `o` |  |
+| 68 | 44 | `observe.objs` | `o` |  |
+| 69 | 45 | `distance` | `oov` |  |
+| 70 | 46 | `stop.cycling` | `o` |  |
+| 71 | 47 | `start.cycling` | `o` |  |
+| 72 | 48 | `normal.cycle` | `o` |  |
+| 73 | 49 | `end.of.loop` | `of` |  |
+| 74 | 4A | `reverse.cycle` | `o` |  |
+| 75 | 4B | `reverse.loop` | `of` |  |
+| 76 | 4C | `cycle.time` | `ov` |  |
+| 77 | 4D | `stop.motion` | `o` |  |
+| 78 | 4E | `start.motion` | `o` |  |
+| 79 | 4F | `step.size` | `ov` |  |
+| 80 | 50 | `step.time` | `ov` |  |
+| 81 | 51 | `move.obj` | `onnnf` |  |
+| 82 | 52 | `move.obj.v` | `ovvnf` |  |
+| 83 | 53 | `follow.ego` | `onf` |  |
+| 84 | 54 | `wander` | `o` |  |
+| 85 | 55 | `normal.motion` | `o` |  |
+| 86 | 56 | `set.dir` | `ov` |  |
+| 87 | 57 | `get.dir` | `ov` |  |
+| 88 | 58 | `ignore.blocks` | `o` |  |
+| 89 | 59 | `observe.blocks` | `o` |  |
 | 90 | 5A | `block` | `nnnn` |  |
 | 91 | 5B | `unblock` | — |  |
-| 92 | 5C | `get` | `n` |  |
+| 92 | 5C | `get` | `i` |  |
 | 93 | 5D | `get.v` | `v` |  |
-| 94 | 5E | `drop` | `n` |  |
-| 95 | 5F | `put` | `nn` |  |
+| 94 | 5E | `drop` | `i` |  |
+| 95 | 5F | `put` | `iv` |  |
 | 96 | 60 | `put.v` | `vv` |  |
 | 97 | 61 | `get.room.v` | `vv` |  |
 | 98 | 62 | `load.sound` | `n` | M1 (sound) |
-| 99 | 63 | `sound` | `nn` | M1 (sound) |
+| 99 | 63 | `sound` | `nf` | M1 (sound) |
 | 100 | 64 | `stop.sound` | — | M1 (sound) |
-| 101 | 65 | `print` | `s` | M1 |
+| 101 | 65 | `print` | `m` | M1 |
 | 102 | 66 | `print.v` | `v` |  |
-| 103 | 67 | `display` | `nns` |  |
+| 103 | 67 | `display` | `nnm` |  |
 | 104 | 68 | `display.v` | `vvv` |  |
-| 105 | 69 | `clear.lines` | `nns` |  |
+| 105 | 69 | `clear.lines` | `nnn` |  |
 | 106 | 6A | `text.screen` | — |  |
 | 107 | 6B | `graphics` | — |  |
-| 108 | 6C | `set.cursor.char` | `s` |  |
+| 108 | 6C | `set.cursor.char` | `m` |  |
 | 109 | 6D | `set.text.attribute` | `nn` |  |
 | 110 | 6E | `shake.screen` | `n` |  |
 | 111 | 6F | `configure.screen` | `nnn` |  |
 | 112 | 70 | `status.line.on` | — |  |
 | 113 | 71 | `status.line.off` | — |  |
-| 114 | 72 | `set.string` | `ns` |  |
-| 115 | 73 | `get.string` | `nsnnn` |  |
-| 116 | 74 | `word.to.string` | `nn` |  |
-| 117 | 75 | `parse` | `n` |  |
-| 118 | 76 | `get.num` | `nv` |  |
+| 114 | 72 | `set.string` | `sm` |  |
+| 115 | 73 | `get.string` | `smnnn` |  |
+| 116 | 74 | `word.to.string` | `ws` |  |
+| 117 | 75 | `parse` | `s` |  |
+| 118 | 76 | `get.num` | `mv` |  |
 | 119 | 77 | `prevent.input` | — |  |
 | 120 | 78 | `accept.input` | — |  |
-| 121 | 79 | `set.key` | `nnn` | M1 |
+| 121 | 79 | `set.key` | `nnc` | M1 |
 | 122 | 7A | `add.to.pic` | `nnnnnnn` |  |
 | 123 | 7B | `add.to.pic.v` | `vvvvvvv` |  |
 | 124 | 7C | `status` | — |  |
@@ -217,7 +251,7 @@ argument (0 only in 2.089), and `print.at` / `print.at.v` take 4
 | 131 | 83 | `program.control` | — |  |
 | 132 | 84 | `player.control` | — |  |
 | 133 | 85 | `obj.status.v` | `v` |  |
-| 134 | 86 | `quit` | `n` | M1 |
+| 134 | 86 | `quit` | `n` | M1: without video, quits at once; the prompt with `text` |
 | 135 | 87 | `show.mem` | — |  |
 | 136 | 88 | `pause` | — |  |
 | 137 | 89 | `echo.line` | — |  |
@@ -226,24 +260,24 @@ argument (0 only in 2.089), and `print.at` / `print.at.v` take 4
 | 140 | 8C | `toggle.monitor` | — |  |
 | 141 | 8D | `version` | — |  |
 | 142 | 8E | `script.size` | `n` |  |
-| 143 | 8F | `set.game.id` | `s` |  |
-| 144 | 90 | `log` | `s` |  |
+| 143 | 8F | `set.game.id` | `m` |  |
+| 144 | 90 | `log` | `m` |  |
 | 145 | 91 | `set.scan.start` | — |  |
 | 146 | 92 | `reset.scan.start` | — |  |
-| 147 | 93 | `reposition.to` | `nnn` |  |
-| 148 | 94 | `reposition.to.v` | `nvv` |  |
+| 147 | 93 | `reposition.to` | `onn` |  |
+| 148 | 94 | `reposition.to.v` | `ovv` |  |
 | 149 | 95 | `trace.on` | — |  |
 | 150 | 96 | `trace.info` | `nnn` |  |
-| 151 | 97 | `print.at` | `snnn` |  |
+| 151 | 97 | `print.at` | `mnnn` |  |
 | 152 | 98 | `print.at.v` | `vnnn` |  |
 | 153 | 99 | `discard.view.v` | `v` |  |
 | 154 | 9A | `clear.text.rect` | `nnnnn` |  |
 | 155 | 9B | `set.upper.left` | `nn` |  |
-| 156 | 9C | `set.menu` | `s` |  |
-| 157 | 9D | `set.menu.item` | `sn` |  |
+| 156 | 9C | `set.menu` | `m` |  |
+| 157 | 9D | `set.menu.item` | `mc` |  |
 | 158 | 9E | `submit.menu` | — |  |
-| 159 | 9F | `enable.item` | `n` |  |
-| 160 | A0 | `disable.item` | `n` |  |
+| 159 | 9F | `enable.item` | `c` |  |
+| 160 | A0 | `disable.item` | `c` |  |
 | 161 | A1 | `menu.input` | — |  |
 | 162 | A2 | `show.obj.v` | `v` |  |
 | 163 | A3 | `open.dialogue` | — |  |

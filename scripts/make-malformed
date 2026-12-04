@@ -225,6 +225,40 @@ def words_digit(g):
     write(os.path.join(g, "WORDS.TOK"), w)
 
 
+# Logics built from scratch (scripts/make-fixtures' assembler), each a
+# game whose logic 0 is code. The first group fails the load-time scan
+# (/check); the second fails when run (/nogfx).
+
+def logic_game(code):
+    return lambda g: fixtures.game(g, [fixtures.logic(code)],
+                                   fixtures.words_tok([]))
+
+
+F = fixtures
+SCAN_CASES = [
+    ("lunkact", b"\xb0"),                           # action 176
+    ("lunktest", F.IF(b"\x13", F.RETURN)),          # test 19
+    ("largs", b"\x03\x0a"),                          # assignn, 1 argument
+    ("lskip", b"\xff\x07\x05\xff\x10\x00" + F.RETURN),  # skips past the end
+    ("lmid", F.goto(1) + F.assignn(50, 1) + F.RETURN),  # into assignn
+    ("lback", F.goto(-4)),                           # before the start
+    ("lor", b"\xff\xfc\x07\x05\xff\x00\x00"),           # or not closed
+    ("lnot", b"\xff\xfd\xff\x00\x00"),                 # not, then nothing
+    ("lsaid", b"\xff\x0e\x05\x01\x00\xff"),             # said, 5 words
+    # said near the end of a 65,520-byte logic, claiming 255 words: its
+    # end (65,913) wraps in 16 bits
+    ("lbigsaid", b"\x00" * 65400 + b"\xff\x0e\xff" + b"\x00" * 117),
+]
+RUN_CASES = [
+    ("rdeep", b"\x16\x00"),                          # call(0), forever
+    ("rmsg", b"\x65\x03"),                           # print(m3)
+    ("rnoimp", b"\x01\x01"),                         # increment(v1)
+    ("rnolog", b"\x16\x05"),                         # call(5)
+    ("robj", b"\x21\x14"),                           # animate.obj(o20)
+    ("rhas", F.IF(F.isset(5) + F.has(0), F.RETURN)),  # has, evaluated
+]
+
+
 def words_offset(g):
     p = os.path.join(g, "WORDS.TOK")
     w = read(p)
@@ -254,7 +288,7 @@ CASES = [
     ("wprefix", "words", words_prefix),
     ("wlong", "words", words_long),
     ("wdigit", "words", words_digit),
-]
+] + [(name, None, logic_game(code)) for name, code in SCAN_CASES + RUN_CASES]
 
 
 def main():
@@ -262,13 +296,14 @@ def main():
         die("usage: make-malformed OUTDIR SRCDIR...")
     out, srcs = sys.argv[1], sys.argv[2:]
     for name, fixture, corrupt in CASES:
-        src = [s for s in srcs if os.path.isdir(os.path.join(s, fixture))]
-        if not src:
-            die("no fixture %s in %s" % (fixture, " ".join(srcs)))
         game = os.path.join(out, name)
         if os.path.exists(game):
             shutil.rmtree(game)
-        shutil.copytree(os.path.join(src[0], fixture), game)
+        if fixture is not None:
+            src = [s for s in srcs if os.path.isdir(os.path.join(s, fixture))]
+            if not src:
+                die("no fixture %s in %s" % (fixture, " ".join(srcs)))
+            shutil.copytree(os.path.join(src[0], fixture), game)
         corrupt(game)
 
 

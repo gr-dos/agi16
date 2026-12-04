@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Generate src/cmdtab.c, the logic command tables, from docs/COVERAGE.md.
+
+usage: scripts/gen-cmdtab [docs/COVERAGE.md] > src/cmdtab.c
+
+The names and argument signatures of the 175 actions and 18 test
+commands are read from the tables in docs/COVERAGE.md, the one place
+they are kept, by scripts/agitables.py, which scripts/agi-opcodes uses
+too; `make check` fails if src/cmdtab.c is not what this script writes.
+An argument signature has one letter per argument byte (COVERAGE.md
+lists the letters); `said` has a variable number of word arguments and
+is marked "*".
+
+This is a host-side tool. Its output is part of agi16.exe.
+"""
+
+import os
+import sys
+
+# The shared table reader (scripts/agitables.py), from this script's own
+# directory, which python3 -I leaves off the path; no bytecode is written.
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import agitables  # noqa: E402
+
+
+def die(msg):
+    sys.stderr.write("gen-cmdtab: %s\n" % msg)
+    sys.exit(1)
+
+
+def entry(name, args):
+    return '    { "%s", "%s" },' % (name, args)
+
+
+def main():
+    path = sys.argv[1] if len(sys.argv) > 1 else "docs/COVERAGE.md"
+    try:
+        tables = agitables.read(path)
+    except agitables.TableError as e:
+        die(str(e))
+    actions, tests = tables.actions, tables.tests
+    out = [
+        "/*",
+        " * cmdtab.c - the logic command tables (cmdtab.h)",
+        " *",
+        " * Generated from docs/COVERAGE.md by scripts/gen-cmdtab. Do not edit:",
+        " * change the tables in COVERAGE.md and run `make cmdtab`.",
+        " */",
+        "",
+        '#include "cmdtab.h"',
+        "",
+        "const struct cmd cmd_actions[CMD_ACTIONS] = {",
+    ]
+    out += [entry(*actions[n]) for n in range(agitables.ACTIONS)]
+    out += [
+        "};",
+        "",
+        "/* Test 0 does not exist. */",
+        "const struct cmd cmd_tests[CMD_TESTS] = {",
+        '    { 0, "" },',
+    ]
+    out += [entry(*tests[n]) for n in range(1, agitables.TESTS + 1)]
+    out += ["};", ""]
+    sys.stdout.write("\n".join(out))
+
+
+main()

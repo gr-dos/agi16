@@ -23,8 +23,13 @@ This is a host-side tool for building the fixture baseline
 """
 
 import os
-import re
 import sys
+
+# The shared table reader (scripts/agitables.py), from this script's own
+# directory, which python3 -I leaves off the path; no bytecode is written.
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import agitables  # noqa: E402
 
 CONTROL = {0xFF: "if", 0xFE: "else/goto", 0xFD: "not", 0xFC: "or"}
 
@@ -35,36 +40,13 @@ def die(msg):
 
 
 def read_coverage(path):
-    """Returns ({number: (name, args)} for actions, the same for tests)."""
-    actions, tests = {}, {}
-    section = None
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            if line.startswith("## "):
-                section = line[3:].strip()
-                continue
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            if not cells or not cells[0].isdigit():
-                continue
-            if section == "Actions":
-                num, name, args = int(cells[0]), cells[2], cells[3]
-                table = actions
-            elif section and section.startswith("Conditions"):
-                num, name, args = int(cells[0]), cells[1], cells[2]
-                table = tests
-            else:
-                continue
-            name = name.strip("`")
-            args = args.strip("`")
-            if name == "said":
-                args = "*"
-            elif not re.fullmatch(r"[nvs]*", args):
-                args = ""
-            table[num] = (name, args)
-    if len(actions) != 175 or len(tests) != 18:
-        die("%s: expected 175 actions and 18 tests, found %d and %d"
-            % (path, len(actions), len(tests)))
-    return actions, tests
+    """Returns ({number: (name, args)} for actions, the same for tests),
+    from the shared reader (scripts/agitables.py)."""
+    try:
+        tables = agitables.read(path)
+    except agitables.TableError as e:
+        die(str(e))
+    return tables.actions, tables.tests
 
 
 def read_file(path):

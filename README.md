@@ -9,8 +9,10 @@ part of the kernel repository.
 
 **Status:** milestone 1, in progress
 ([docs/MILESTONE-1.md](docs/MILESTONE-1.md)). The build, the test suite,
-adapter detection, and loading and checking a game's files work
-(`agi16 /check DIR`). The interpreter itself is not written yet.
+adapter detection, loading and checking a game's files
+(`agi16 /check DIR`), and the logic interpreter without video
+(`agi16 /nogfx /trace DIR`) work. Graphics, objects, text, input and
+sound are not written yet.
 
 agi16 is an independent implementation. NAGI is consulted as a technical
 reference, not ported. Sarien and ScummVM (GPL) are not used as sources.
@@ -97,6 +99,8 @@ There are two differences:
 - `src/dosio.c`: the only file I/O, and the critical-error (INT 24h) handler
 - `src/heap.c`: the resource heap, with accounting
 - `src/res.c`: the directory, volume, `OBJECT` and `WORDS.TOK` files, and resource loading with its checks
+- `src/logic.c`, `src/state.h`: the logic interpreter: the load-time bytecode scan, conditions, commands, the trace
+- `src/cmdtab.c`: the command table, generated from `docs/COVERAGE.md` by `scripts/gen-cmdtab` (`make cmdtab`)
 - `src/video.asm`, `src/video.h`: display adapter detection (JWasm)
 - `src/int21cnt.asm`: counts DOS calls, for `/int24test` (JWasm)
 - `Makefile`: the build (`make`, `make test`, `make clean`)

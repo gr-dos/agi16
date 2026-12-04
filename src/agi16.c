@@ -19,6 +19,7 @@
 #include "agi16.h"
 #include "dosio.h"
 #include "heap.h"
+#include "logic.h"
 #include "res.h"
 #include "video.h"
 
@@ -52,6 +53,9 @@ static void usage(FILE *fp)
         "\n"
         "Test switches (docs/ARCHITECTURE.md):\n"
         "  /check         load and check every resource, list them, and exit\n"
+        "  /nogfx         run the game without video (logic only, for now)\n"
+        "  /cycles:N      stop with status 0 after N interpreter cycles\n"
+        "  /trace         print each logic command as it runs\n"
         "  /errout        write diagnostics to standard output\n"
         "  /int24test     test the critical-error handler, and exit\n"
         "  /fault:read:N  make the Nth file read meet a critical error\n", fp);
@@ -114,6 +118,8 @@ static void check_all(void)
             if (!res_exists(kind, num))
                 continue;
             p = res_load(kind, num, &len);
+            if (kind == RES_LOGIC)
+                logic_scan(num, p, len);
             fputs(res_kind_name(kind), stdout);
             fputs(" ", stdout);
             put_uint(num, stdout);
@@ -137,7 +143,8 @@ static void check_all(void)
 int main(int argc, char **argv)
 {
     const char *dir = NULL;
-    int check = 0, int24test = 0;
+    int check = 0, int24test = 0, nogfx = 0;
+    unsigned long cycles = 0;
     int i;
 
     for (i = 1; i < argc; i++) {
@@ -155,6 +162,18 @@ int main(int argc, char **argv)
             return EXIT_OK;
         } else if (stricmp(a, "/check") == 0) {
             check = 1;
+        } else if (stricmp(a, "/nogfx") == 0) {
+            nogfx = 1;
+        } else if (stricmp(a, "/trace") == 0) {
+            logic_trace = 1;
+        } else if (strnicmp(a, "/cycles:", 8) == 0) {
+            char *end;
+
+            cycles = strtoul(a + 8, &end, 10);
+            if (*end != '\0' || end == a + 8 || cycles == 0) {
+                bad_arg("bad cycle count", a);
+                return EXIT_USAGE;
+            }
         } else if (stricmp(a, "/errout") == 0) {
             err_to_stdout();
         } else if (stricmp(a, "/int24test") == 0) {
@@ -184,11 +203,15 @@ int main(int argc, char **argv)
         dosio_int24test();
     signal(SIGINT, on_break);
 
-    /* /check sets no video mode, so it needs no EGA. */
+    /* /check and /nogfx set no video mode, so they need no EGA. */
     if (check) {
         res_init(dir);
         check_all();
         return EXIT_OK;
+    }
+    if (nogfx) {
+        res_init(dir);
+        logic_run_nogfx(cycles);
     }
     if (!vid_has_ega()) {
         fputs("agi16: an EGA or VGA adapter is required\n", stderr);
