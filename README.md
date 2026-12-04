@@ -4,7 +4,7 @@ A native 16-bit real-mode DOS interpreter for Sierra AGI v2 games,
 targeting the behaviour of interpreter 2.936, for 8088/8086 and NEC V20
 machines with EGA. It is a separate utility project for eventual
 inclusion in GR-DOS
-([gr-dos/gr-dos#122](https://github.com/gr-dos/gr-dos/issues/122)), not
+([#2](https://github.com/gr-dos/agi16/issues/2)), not
 part of the kernel repository.
 
 **Status:** milestone 1, in progress

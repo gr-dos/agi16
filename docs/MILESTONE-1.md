@@ -1,6 +1,6 @@
 # Milestone 1
 
-From gr-dos/gr-dos#122: document the architecture, the license audit,
+From #2: document the architecture, the license audit,
 resource and command coverage, the memory strategy and the target
 hardware. Then show a minimal Questive-generated AGI game loading and
 running under DOS: in an emulator first, then on physical vintage
