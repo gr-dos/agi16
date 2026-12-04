@@ -73,22 +73,92 @@ PC speaker sound is **required in milestone 1**.
   111,860, which is almost exactly divider × 32 / 3. Port 61h bits 0-1
   gate the speaker. A note at full attenuation (silence), or with a
   divider of 0, turns the speaker off for that note.
-- **Commands.** `load.sound(n)` loads the resource. `sound(n, f)` resets
-  flag `f`, stops any sound already playing, and starts sound `n`. When
-  the voice ends, flag `f` is set. `stop.sound()` silences the speaker
-  immediately; whether it also sets the flag is to be checked against
-  2.936. Flag 9 (sound enabled, per the AGI Specs) is honoured.
+- **Commands.** These follow NAGI, and are to be confirmed against 2.936:
+  - `load.sound(n)` loads the resource.
+  - `sound(n, f)` first stops any sound that is playing, which sets that
+    sound's flag. It then resets flag `f` and starts sound `n`. When the
+    voice ends, flag `f` is set.
+  - `stop.sound()` stops the playing sound, silences the speaker, and
+    sets the stopped sound's flag.
+  - `new.room` stops the sound in the same way.
+  - If sound is disabled (flag 9 clear, per the AGI Specs), `sound(n, f)`
+    sets `f` at once and plays nothing.
 - **Concurrency.** Sound plays during gameplay. The interrupt handler
   steps through notes on its own, so the game keeps running while a
-  sound plays.
-- **Completion timing.** The handler sets a volatile "done" byte. The
-  main loop turns it into the AGI flag at the start of the next
-  interpreter cycle, so a logic never sees the flag change partway
-  through a cycle. Exactly when 2.936 sets the flag, relative to the
-  last note's end and to the cycle, is to be measured, and agi16 will
-  match it.
-- **Exit.** Every orderly exit path turns the speaker off (port 61h bits
-  0-1 cleared) and restores PIT channel 2's gate.
+  sound plays. Ownership and synchronisation are below.
+- **Completion timing.** The AGI flag is only ever set by the main loop,
+  never by the interrupt handler. It is set at the start of the next
+  interpreter cycle after the voice ends, so a logic never sees the flag
+  change partway through a cycle. Exactly when 2.936 sets the flag,
+  relative to the last note's end and to the cycle, is to be measured,
+  and agi16 will match it.
+- **Exit.** Every orderly exit path stops playback (below), which turns
+  the speaker off (port 61h bits 0-1 cleared), before the timer and the
+  heap are touched.
+
+### Playback ownership and synchronisation
+
+The interrupt handler reads note data from the sound resource
+asynchronously. The rules below make sure the handler never reads freed
+memory, and that a completion is never credited to the wrong sound.
+
+- **Shared state.** One playback record is shared with the handler:
+  - a far pointer to the current note, null when nothing is playing;
+  - the ticks left in the current note;
+  - the 16-bit **instance number** of the playback;
+  - `done_instance`, the instance number of a playback that ended on its
+    own, and is waiting for the main loop.
+
+  The main loop also keeps the instance number it started, the AGI flag
+  for that instance, and the resource number. The handler never touches
+  those.
+- **Critical sections.** The main loop changes the shared record only
+  inside `snd_lock()` / `snd_unlock()`. `snd_lock()` saves FLAGS
+  (`pushf`) and disables interrupts; `snd_unlock()` restores the saved
+  FLAGS (`popf`) rather than executing `sti`, so the caller's interrupt
+  state is kept. The handler runs with interrupts disabled (IRQ 0 is
+  not re-entered), so it needs no lock.
+- **Starting (publishing).** `snd_start(n, f)`:
+  1. stops any current playback (below);
+  2. increments the instance counter and resets flag `f`;
+  3. in one critical section, sets the note pointer, the tick count and
+     the instance number together. The handler therefore sees either no
+     playback or a complete new one, never a mix.
+- **Stopping (detaching).** `snd_stop()`, in one critical section:
+  1. reads and clears the note pointer (detach);
+  2. reads and clears `done_instance` (consume);
+  3. turns the speaker off.
+
+  After the critical section, if the detached playback, or the consumed
+  completion, belongs to the main loop's current instance, its AGI flag
+  is set once. Then the current instance is cleared. A completion for any
+  other instance is discarded.
+- **Ending on its own.** When the handler reaches `FF FF`, it turns the
+  speaker off, sets `done_instance` to the playback's instance number,
+  and clears the note pointer. At the start of each cycle the main loop
+  consumes `done_instance` in a critical section. It sets the AGI flag
+  only if `done_instance` equals its current instance. A completion left
+  pending from a replaced sound can therefore never set the new sound's
+  flag.
+- **Freeing.** A sound resource is freed only after detaching. `res_free`
+  of a sound resource calls `snd_stop()` first if that resource is
+  playing. `new.room` calls `snd_stop()` before it frees the room's
+  resources. `machine_restore()` calls `snd_stop()` before it restores
+  INT 8 and the PIT, and before anything is freed. The heap never moves
+  a block, so the far pointer stays valid for as long as it is attached.
+- **Tests** (the `sound` fixture family, each also checking the state
+  harness and the speaker bits):
+  - *replacement*: start sound A, then sound B before A ends. A's flag is
+    set by the stop, B's flag only when B ends, and a completion left
+    pending from A never sets B's flag (also with A and B sharing a
+    flag);
+  - *stop*: `stop.sound` during playback sets the flag once, and the
+    speaker is off;
+  - *room transition*: `new.room` during playback stops it, sets the
+    flag, and frees the resource without a fault;
+  - *exit during playback*: quitting, a data error and Ctrl-Break while
+    a sound plays all leave the speaker off, the timer and vectors
+    restored, and the exit status as expected.
 - **Fixture.** Questive cannot generate sound yet, so milestone 1 has a
   hand-written fixture (`tests/fixtures/sound/`, built by a host script
   that will be added under `scripts/`). It is a logic that loads a short
@@ -122,9 +192,9 @@ interpreter cycle (`v10`, in twentieths of a second) and the sound notes
   previous INT 8. The handler only updates counters, the sound state and
   PIT channel 2.
 - **Shared counters.** The tick counter is 32 bits. The main loop reads
-  it with interrupts disabled (`cli`, read both words, `sti`), or reads
-  it twice until both reads match. Single bytes (the sound "done" flag)
-  are `volatile` and need no lock.
+  it inside `snd_lock()` / `snd_unlock()` (saved and restored FLAGS), or
+  reads it twice until both reads match. The sound playback record is
+  only ever changed under that lock (above).
 - **Installation and restoration.** Start-up installs, in this order,
   recording each step in a bitmask:
   1. the INT 23h (Ctrl-Break) handler and the INT 24h (critical error)
@@ -141,18 +211,77 @@ interpreter cycle (`v10`, in twentieths of a second) and the sound notes
   - Ctrl-Break: the INT 23h handler runs `machine_restore()`, then exits
     with status 4 rather than returning to DOS's default abort;
   - a failure partway through initialisation;
-  - a critical error the game cannot continue from. The INT 24h handler
-    returns Fail (AL=3) on DOS 3.0 and later. On DOS 2.x, where Fail
-    does not exist, it returns Ignore, and agi16 treats the resulting
-    short read as a data error.
-- **Recoverable versus unrecoverable.**
-  - Recoverable: everything above. The machine is restored, and the exit
-    status says why (ARCHITECTURE.md).
-  - Unrecoverable: a CPU hang, a stack overflow, or memory corruption by
-    a bug. agi16 cannot restore the machine from those, and the timer
-    stays reprogrammed until reboot. The input validation in
-    ARCHITECTURE.md and the fixed buffer bounds exist to keep malformed
-    game data in the recoverable class.
+  - a critical error (below).
+### Critical errors (INT 24h)
+
+DOS calls INT 24h for a hardware or media error, such as a drive not
+ready, a read fault or a bad sector. The handler's choices differ by
+version: DOS 3.0 and later allow Ignore, Retry, Abort and Fail. DOS 2.x
+allows only Ignore, Retry and Abort, and **Ignore does not make DOS
+report the failure**. The call can return success, with a full count and
+invalid data in the buffer. agi16 therefore does not trust a DOS result
+after a critical error, on any version.
+
+- **The handler** makes no DOS calls at all. (Inside INT 24h, DOS 2.x
+  allows only functions 01h-0Ch.) It addresses its data through `CS`,
+  and stores the error code (`DI`), the `AH` flags and the device in a
+  `crit_error` record, setting `crit_error.pending`. Then it returns:
+  - DOS 3.0 and later: **Fail** (AL=3), so DOS also reports an error;
+  - DOS 2.x: **Ignore** (AL=0). DOS returns to agi16 normally, its
+    internal state is consistent, and the result is not trusted.
+
+  It never returns **Abort**. Abort would end agi16 inside DOS, without
+  `machine_restore()`, leaving INT 8 pointing into freed memory. It
+  never returns **Retry** either, because there is no user to fix the
+  drive in M1, and a loop is possible.
+- **One gateway for DOS I/O.** Every file operation agi16 makes (open,
+  read, seek, close; and write, when save games come) goes through
+  `dosio.c`. That module clears `crit_error.pending` before each DOS
+  call. Afterwards, if `pending` is set, the call has failed, **whatever
+  DOS returned**: the buffer is discarded, and the error is reported as
+  a data error naming the file and the critical error code. CI checks
+  that nothing outside `dosio.c` calls libc16's file functions, or
+  `int 21h`, for file I/O.
+- **Terminating.** The data-error path runs after DOS has returned,
+  outside INT 24h, so it may use DOS freely. It calls `machine_restore()`
+  (timer, vectors, video, speaker), prints the message, and exits with
+  status 2. A critical error is therefore always handled by an orderly
+  exit, never inside the handler.
+- **Rejected alternative.** Returning straight to agi16 from inside the
+  handler, by unwinding DOS's stack frame, avoids Ignore. But on DOS 2.x
+  it leaves DOS in an unstable state until a later function above 0Ch
+  is called, and it needs version-specific stack layouts. Pointing the
+  PSP's terminate address (offset 0Ah) at a clean-up routine, so that
+  Abort could be used, runs clean-up from memory DOS has already freed.
+  Both were rejected.
+- **Tests.**
+  - *Handler*: a test switch, `/int24test`, issues `int 24h` with
+    prepared registers, as DOS would. Under `ver=2.11` the handler must
+    return 0 (Ignore), and under DOS 5.0 it must return 3 (Fail). In
+    both, the record must be filled. The test also hooks INT 21h for the
+    duration and counts calls, and the count must be 0.
+  - *End to end, by fault injection*: a test switch, `/fault:read:N`,
+    makes `dosio.c` behave as after an Ignore on the Nth read: it sets
+    `pending`, reports full success, and fills the buffer with garbage.
+    agi16 must exit with status 2, with the critical-error message, and
+    the state harness must show the machine restored. This is run under
+    `ver=2.11` and under 5.0, on the first read of a resource and on a
+    later one.
+  - *Real hardware and a real DOS 2.x* (by hand, recorded): run a game
+    from drive A:, and open the drive door or remove the disk before a
+    room change, on MS-DOS 2.x and on 3.3. agi16 must exit with status 2
+    and leave the machine usable (for example, `dir` works and the clock
+    keeps time).
+
+### Recoverable versus unrecoverable
+
+- **Recoverable:** everything above, including critical errors. The
+  machine is restored, and the exit status says why (ARCHITECTURE.md).
+- **Unrecoverable:** a CPU hang, a stack overflow, or memory corruption
+  by a bug. agi16 cannot restore the machine from those, and the timer
+  stays reprogrammed until reboot. The input validation in
+  ARCHITECTURE.md and the fixed buffer bounds exist to keep malformed
+  game data in the recoverable class.
 
 ## Input
 
@@ -170,8 +299,8 @@ provides. Joystick and mouse support come later.
 | **8086 instructions, statically** | `.8086` in every assembly module; `wcc -0`; optionally libc16's `scripts/check-8086` on the link map, which disassembles every object | build time |
 | **256 KB** | DOSBox-X `dos mem limit=256`. `agi16 --info` reports the memory size, so a test confirms the limit was applied | every scenario test, with the peak heap reported |
 | **XT speed** | DOSBox-X `cycles=300` (roughly a 4.77 MHz 8088) | scenario tests; a slow-down is recorded, not failed |
-| **DOS 2.x version** | DOSBox-X `ver=2.11`. This only changes the reported version, under DOSBox-X's own DOS | `--info` reports 2.11; version-dependent paths (INT 24h Fail versus Ignore) |
-| **A real DOS 2.x kernel** | MS-DOS 2.x booted from a disk image, by hand. Microsoft published MS-DOS 2.0 under MIT, which may allow an image in CI later; to be checked | each milestone |
+| **DOS 2.x version** | DOSBox-X `ver=2.11`. This only changes the reported version, under DOSBox-X's own DOS | `--info` reports 2.11; the INT 24h handler returns Ignore; the critical-error fault-injection tests |
+| **A real DOS 2.x kernel** | MS-DOS 2.x booted from a disk image, by hand. Microsoft published MS-DOS 2.0 under MIT, which may allow an image in CI later; to be checked | each milestone, including the by-hand critical-error test |
 
 `tests/run.sh` already runs the skeleton with `cputype=8086`,
 `cycles=300`, `dos mem limit=256` and `ver=2.11`, and checks that

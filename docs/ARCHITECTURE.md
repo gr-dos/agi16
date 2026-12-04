@@ -6,6 +6,7 @@
 |---|---|
 | `main` | command line (`--help`, `--version`, `--info`, test switches), start-up, exit statuses, `machine_restore()` (HARDWARE.md, "Timer interrupt contract") |
 | `res` | find the game files, read and validate the `*DIR` files, load resources from `VOL.x` (5-byte header `12 34`, volume, little-endian length), decrypt logic messages and `OBJECT` (XOR "Avis Durgan"), parse `WORDS.TOK`; validation at load time (below) |
+| `dosio` | the only gateway for DOS file I/O; checks the critical-error record after every call and never trusts a DOS result after a critical error (HARDWARE.md, "Critical errors") |
 | `heap` | `res_alloc` / `res_free` over libc16's far heap, with accounting and the `RES_MAX` limit (MEMORY.md) |
 | `logic` | bytecode interpreter: action dispatch table, conditions (`if`, `not`, `or`, `else`), `call` / `return` with a bounded depth, `new.room` |
 | `state` | variables, flags, strings, controllers, key map, special variables and flags (`v0` room, `v10` delay, `f5` new room, `f9` sound, ...) |
@@ -15,7 +16,7 @@
 | `text` | message windows, `print` / `display`, the status line, the input line, `%` substitutions (Questive records the 2.936 quirks) |
 | `input` | keyboard via INT 16h, `set.key` controllers, parser (`said`) |
 | `gfx_ega` | set and restore the mode, blit a dirty rectangle, draw text, map colours. `gfx_cga` is a stretch goal |
-| `snd` | PC speaker, the first voice only, stepped by the timer interrupt (HARDWARE.md, "Sound") |
+| `snd` | PC speaker, the first voice only, stepped by the timer interrupt; playback publishing, detaching and instance-tagged completion (HARDWARE.md, "Playback ownership and synchronisation") |
 | `timer` | INT 8 handler, PIT rate, tick counters, chaining to the BIOS (HARDWARE.md, "Timer interrupt contract") |
 | `save` | save, restore and restart (later milestone) |
 | `debug` | test-only switches: key scripts, dumps, framebuffer capture (below) |
@@ -30,7 +31,8 @@ hello16's layout 3).
 
 1. Wait until `v10` twentieths of a second have passed since the last
    cycle.
-2. Turn the sound handler's "done" byte into the AGI flag (HARDWARE.md).
+2. Consume a pending sound completion, and set the AGI flag if it
+   belongs to the current playback instance (HARDWARE.md).
 3. Poll the keyboard. Apply `set.key` controllers, and in player control
    map the arrow keys to ego's direction. Feed the input line.
 4. Update ego's direction from player input or program control.
@@ -143,7 +145,7 @@ It then exits with status 2. It never continues with corrupt state.
 |---|---|
 | 0 | the game quit normally |
 | 1 | a usage error, or no EGA (nothing was changed) |
-| 2 | a data error (above) |
+| 2 | a data error (above), including any file operation that hit a critical error (HARDWARE.md) |
 | 3 | out of memory |
 | 4 | stopped with Ctrl-Break |
 
@@ -198,6 +200,8 @@ agi16 has test-only switches that produce explicit, documented outputs.
 | `/capture:FILE` | the framebuffer capture file. Written at each `capture` line, and at exit before the mode is restored |
 | `/fast` | ignore `v10` and run cycles back to back; the sound and timer still run |
 | `/nogfx` | run without setting a video mode (core-only tests) |
+| `/int24test` | call the INT 24h handler as DOS would, and report what it returned and recorded (HARDWARE.md, "Critical errors") |
+| `/fault:read:N` | make the Nth DOS read behave as after an ignored critical error: reported success, garbage data, and the error record set |
 
 ### Logical dumps
 
@@ -274,11 +278,14 @@ used recorded beside them.
 3. **Scenario tests**: the fixtures with key scripts, checking the
    intermediate and final dumps, the captures, the exit status and the
    machine state.
-4. **Sound test**: the sound fixture. The game keeps running while the
-   sound plays (the counter advances). The flag is set at the expected
-   cycle, `stop.sound` silences the speaker, and the speaker is off
-   after exit.
-5. **Malformed-fixture suite** (above).
+4. **Sound tests**: the sound fixture family. The game keeps running
+   while the sound plays (the counter advances), and the flag is set at
+   the expected cycle. The replacement, stop, room transition and
+   exit-during-playback cases are in HARDWARE.md, "Playback ownership
+   and synchronisation".
+5. **Malformed-fixture suite** (above), and the **critical-error
+   tests** (`/int24test`, `/fault:read:N`, under DOS versions 2.11 and
+   5.0; HARDWARE.md).
 6. **Minimum-machine runs**: the scenario tests again with
    `cputype=8086`, `cycles=300`, `dos mem limit=256` and `ver=2.11`
    (HARDWARE.md).

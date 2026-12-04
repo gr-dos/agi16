@@ -27,7 +27,7 @@ scripts in `scripts/`:
 
 | Fixture | Exercises |
 |---|---|
-| `sound` | PC speaker: `load.sound`, `sound`, `stop.sound`, the completion flag, gameplay continuing during sound (HARDWARE.md) |
+| `sound` family | PC speaker: `load.sound`, `sound`, `stop.sound`, the completion flag, gameplay continuing during sound; replacement, stop, room transition and exit during playback (HARDWARE.md) |
 | `pri` | small pictures with hand-authored expected priority maps, plus `show.pri.screen` for local oracle captures (ARCHITECTURE.md, "Oracles") |
 | `control` | `or` (`FC`) and `else` (`FE`), which the Questive fixtures do not use |
 | malformed | corrupted copies of the above (ARCHITECTURE.md, "Malformed input") |
@@ -90,14 +90,19 @@ ARCHITECTURE.md, "Test design".
    - `world`: ego walks into the second room and back. The room number,
      ego's arrival positions and the picture shown match at each step.
    - `sound`: the counter advances while the sound plays, the flag is
-     set at the expected cycle, `stop.sound` silences the speaker, and
-     port 61h shows the speaker off after exit.
+     set at the expected cycle, and port 61h shows the speaker off after
+     exit. Replacing a sound, `stop.sound`, `new.room` and exiting
+     during playback each set the right flag exactly once, never credit
+     a stale completion to a new sound, and leave the speaker off.
    - `pri`: the priority planes match the hand-authored maps.
    - `control`: `or` and `else` take the expected branches.
 5. **Robustness.** Every malformed fixture exits with status 2 and the
    expected message, and the state is the same before and after.
    Ctrl-Break during a game exits with status 4 and the state is
-   restored. On `machine=cga`, agi16 exits with status 1 and nothing is
+   restored. The critical-error tests pass under DOS versions 2.11 and
+   5.0: the handler returns Ignore or Fail, makes no DOS calls, and an
+   injected ignored error ends in status 2 with the machine restored.
+   The by-hand critical-error test is recorded under criterion 8. On `machine=cga`, agi16 exits with status 1 and nothing is
    changed.
 6. **Minimum machine.** The scenarios pass with `cputype=8086`,
    `dos mem limit=256` and `ver=2.11`. With `cycles=300` they finish;
@@ -128,7 +133,10 @@ ARCHITECTURE.md, "Test design".
 - [ ] `debug`: `/keys`, `/cycles`, `/dump`, `/capture`, `/fast`,
       `/nogfx`; the dump format document; `scripts/dump-diff`.
 - [ ] `main`: exit statuses, and `machine_restore()` with the
-      installation bitmask, INT 23h and INT 24h.
+      installation bitmask and INT 23h.
+- [ ] `dosio` and the INT 24h handler (never Abort or Retry); the CI
+      check that file I/O goes only through `dosio`; `/int24test` and
+      `/fault:read:N`.
 - [ ] `res` and `heap`: DIR and VOL readers with every check in
       ARCHITECTURE.md, decryption, `OBJECT`, `WORDS.TOK`, `RES_MAX`,
       accounting.
@@ -146,7 +154,10 @@ ARCHITECTURE.md, "Test design".
       priority, control lines, the horizon, and the compositing rules
       (ARCHITECTURE.md).
 - [ ] `input`: INT 16h and `set.key`.
-- [ ] `snd`: PC speaker playback, completion flag, `stop.sound`.
+- [ ] `snd`: PC speaker playback; `snd_lock` with saved FLAGS;
+      publishing, detaching and instance-tagged completion; stopping
+      before freeing; the replacement, stop, room transition and exit
+      tests.
 - [ ] Hand-written fixtures and their scripts: `sound`, `pri`, `control`,
       malformed.
 - [ ] Oracles: approved expected planes and captures, with the oracle
