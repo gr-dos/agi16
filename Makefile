@@ -3,7 +3,8 @@
 #                                build/libc16, fetch and build the pinned
 #                                JWasm, then build agi16.exe
 #   make LIBC16_ROOT=../libc16   use a libc16 checkout built with its make
-#   make test                    run tests/run.sh under DOSBox-X
+#   make test                    build tests/dos/state.exe as build/state.exe
+#                                and run tests/run.sh under DOSBox-X
 #   make check                   check the fixture baseline (host only)
 #   make fixtures-report         regenerate tests/fixtures/opcodes.tsv
 #                                and SHA256SUMS after updating fixtures
@@ -46,6 +47,22 @@ build/obj/%.obj: src/%.asm $(TOOLS_ENV)
 	mkdir -p $(@D)
 	. ./$(TOOLS_ENV) && "$$JWASM" $(JWFLAGS) -Fo$@ $<
 
+# The machine-state harness (docs/ARCHITECTURE.md), a separate DOS
+# program built the same way. It shares src/video.asm.
+STATE_OBJS := build/obj/tests/state.obj build/obj/tests/stateio.obj build/obj/video.obj
+
+build/state.exe: $(STATE_OBJS) $(LIBC16) $(TOOLS_ENV)
+	$(WATCOM_ENV) && wlink option quiet, nodefaultlibs \
+	  format dos name $@ $(foreach o,$(STATE_OBJS),file $(o)) library $(LIBC16)
+
+build/obj/tests/%.obj: tests/dos/%.c src/video.h $(LIBC16) $(TOOLS_ENV)
+	mkdir -p $(@D)
+	$(WATCOM_ENV) && $(CC) $(CFLAGS) -fo=$@ $<
+
+build/obj/tests/%.obj: tests/dos/%.asm $(TOOLS_ENV)
+	mkdir -p $(@D)
+	. ./$(TOOLS_ENV) && "$$JWASM" $(JWFLAGS) -Fo$@ $<
+
 # The pinned libc16 release (scripts/fetch-libc16). A LIBC16_ROOT given
 # on the command line must already be built.
 ifeq ($(LIBC16_ROOT),build/libc16)
@@ -64,10 +81,10 @@ $(TOOLS_ENV): $(LIBC16) scripts/fetch-jwasm $(wildcard patches/jwasm/*.patch)
 # The executable size gate (docs/MEMORY.md, "Executable size").
 EXE_MAX := 65536
 
-test: agi16.exe
+test: agi16.exe build/state.exe
 	@size=$$(wc -c < agi16.exe); echo "agi16.exe: $$size bytes (limit $(EXE_MAX))"; \
 	  [ $$size -le $(EXE_MAX) ] || { echo "agi16.exe is larger than $(EXE_MAX) bytes" >&2; exit 1; }
-	sh tests/run.sh $(CURDIR)/agi16.exe
+	sh tests/run.sh $(CURDIR)/agi16.exe $(CURDIR)/build/state.exe
 
 # The fixture baseline (tests/fixtures/README.md): the checksums match and
 # the command report regenerates identically.
@@ -91,6 +108,6 @@ fixtures-report:
 	  | xargs sha256sum > SHA256SUMS
 
 clean:
-	rm -rf build/obj agi16.exe agi16.map *.err
+	rm -rf build/obj build/state.exe agi16.exe agi16.map *.err
 
 .PHONY: test check fixtures-report clean

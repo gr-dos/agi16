@@ -3,10 +3,14 @@
 # Test agi16.exe under DOSBox-X.
 #
 # Each DOSBox-X run executes one batch file holding its DOS-side steps,
-# and the results are checked on the host afterwards.  Each step N
-# records agi16's exit status in RN.TXT and its standard output in
-# ON.TXT.  DOS cannot redirect standard error, so diagnostics are not
-# checked.  rc.bat uses goto rather than "if errorlevel N echo ... >file"
+# and the results are checked on the host afterwards.  Each step N is
+# "call run N ARGS...": run.bat records the machine state with
+# tests/dos/state.exe in SNA.TXT, runs agi16 with ARGS, records its exit
+# status in RN.TXT and its standard output in ON.TXT, then records the
+# state again in SNB.TXT, which must be identical to SNA.TXT
+# (docs/ARCHITECTURE.md, "Machine-state harness").  DOS cannot redirect
+# standard error, so agi16's /errout puts diagnostics on standard output
+# where they are checked.  rc.bat uses goto rather than "if errorlevel N echo ... >file"
 # because the DOSBox-X shell opens the redirection even when the test is
 # false.
 #
@@ -20,14 +24,13 @@
 #
 # The fixture games are copied into the work directory (C:\HELLO and so
 # on), with the hand-written games from scripts/make-fixtures (C:\WORDS,
-# C:\BIG) and corrupted copies from scripts/make-malformed in C:\BAD. The
-# /errout switch puts agi16's diagnostics on standard output, so that
-# they can be checked.
+# C:\BIG) and corrupted copies from scripts/make-malformed in C:\BAD.
 #
-# To add a test: add a step to the batch file for its machine (command,
-# then "call rc N") and the matching rc/expect/check lines below.
+# To add a test: add a "call run N ARGS..." step to the batch file for
+# its machine and the matching rc/expect/check lines below. rc also
+# compares the step's two state records.
 #
-# Usage: tests/run.sh [path/to/agi16.exe]
+# Usage: tests/run.sh [path/to/agi16.exe [path/to/state.exe]]
 # Environment: DOSBOX (default dosbox-x), KEEP=1 to keep the work
 #              directory.
 
@@ -35,10 +38,12 @@ set -u
 
 top=$(cd "$(dirname "$0")/.." && pwd)
 exe=${1:-$top/agi16.exe}
+state=${2:-$top/build/state.exe}
 DOSBOX=${DOSBOX:-dosbox-x}
 
 command -v "$DOSBOX" >/dev/null || { echo "$DOSBOX not found" >&2; exit 2; }
 [ -f "$exe" ] || { echo "$exe not found" >&2; exit 2; }
+[ -f "$state" ] || { echo "$state not found (make build/state.exe)" >&2; exit 2; }
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/agi16.XXXXXX")
 pass=0
@@ -51,6 +56,7 @@ export LC_ALL
 
 cd "$work" || exit 2
 cp "$exe" agi16.exe
+cp "$state" state.exe
 for game in hello room ego world; do
     cp -R "$top/tests/fixtures/$game" "$game"
 done
@@ -85,91 +91,89 @@ echo rc4 >c:\r%1.txt
 :end
 EOS
 
+cat > run.bat <<'EOS'
+@echo off
+state >c:\s%1a.txt
+agi16 %2 %3 %4 %5 %6 %7 %8 %9 >c:\o%1.txt
+call rc %1
+state >c:\s%1b.txt
+EOS
+
 cat > ega.bat <<'EOS'
 @echo off
+rem --- the harness itself: each change must show in its record
+state >c:\x1a.txt
+state /break:video
+state >c:\x1b.txt
+state /restore
+state >c:\x2a.txt
+state /break:pit
+state >c:\x2b.txt
+state /restore
+state >c:\x3a.txt
+state /break:speaker
+state >c:\x3b.txt
+state /restore
+state >c:\x4a.txt
+state /break:memory
+state >c:\x4b.txt
+state /restore
+state >c:\x5a.txt
 rem --- help and version
-agi16 --help >o1.txt
-call rc 1
-agi16 -h >o2.txt
-call rc 2
-agi16 --version >o3.txt
-call rc 3
+call run 1 --help
+call run 2 -h
+call run 3 --version
 rem --- errors
-agi16 --bogus >o4.txt
-call rc 4
-agi16 one two >o5.txt
-call rc 5
+call run 4 --bogus
+call run 5 one two
 rem --- adapter detection
-agi16 --info >o6.txt
-call rc 6
+call run 6 --info
 rem --- a game loads, but the interpreter is not written yet
-agi16 hello >o7.txt
-call rc 7
+call run 7 hello
 rem --- no game in the current directory
-agi16 /errout >o8.txt
-call rc 8
+call run 8 /errout
 rem --- critical errors (docs/HARDWARE.md): the handler under DOS 5.0,
 rem --- and an injected error on the 3rd read (VIEWDIR) and the 8th
 rem --- (logic 0's body, in VOL.0)
-agi16 /int24test >o9.txt
-call rc 9
-agi16 /check /errout /fault:read:3 hello >o10.txt
-call rc 10
-agi16 /check /errout /fault:read:8 hello >o11.txt
-call rc 11
+call run 9 /int24test
+call run 10 /check /errout /fault:read:3 hello
+call run 11 /check /errout /fault:read:8 hello
 rem --- bad switches
-agi16 /bogus >o12.txt
-call rc 12
-agi16 /fault:read:x >o13.txt
-call rc 13
+call run 12 /bogus
+call run 13 /fault:read:x
 rem --- every resource of each fixture loads and checks
-agi16 /check hello >o40.txt
-call rc 40
-agi16 /check room >o41.txt
-call rc 41
-agi16 /check ego >o42.txt
-call rc 42
-agi16 /check world >o43.txt
-call rc 43
+call run 40 /check hello
+call run 41 /check room
+call run 42 /check ego
+call run 43 /check world
 rem --- the hand-written games: a real dictionary, and a peak past 64 KiB
-agi16 /check words >o44.txt
-call rc 44
-agi16 /check big >o45.txt
-call rc 45
+call run 44 /check words
+call run 45 /check big
 rem --- malformed input
 EOS
 step=50
 for case in $malformed; do
-    printf 'agi16 /check /errout bad\\%s >o%d.txt\ncall rc %d\n' \
-        "$case" "$step" "$step" >> ega.bat
+    printf 'call run %d /check /errout bad\\%s\n' "$step" "$case" >> ega.bat
     step=$((step + 1))
 done
 
 cat > cga.bat <<'EOS'
 @echo off
-agi16 --info >o20.txt
-call rc 20
-agi16 >o21.txt
-call rc 21
+call run 20 --info
+call run 21 
 rem --- /check sets no video mode, so it runs without EGA
-agi16 /check hello >o22.txt
-call rc 22
+call run 22 /check hello
 EOS
 
 cat > min.bat <<'EOS'
 @echo off
-agi16 --info >o30.txt
-call rc 30
-agi16 --version >o31.txt
-call rc 31
+call run 30 --info
+call run 31 --version
 rem --- critical errors under DOS 2.11: Ignore, never Fail
-agi16 /int24test >o32.txt
-call rc 32
-agi16 /check /errout /fault:read:8 hello >o33.txt
-call rc 33
+call run 32 /int24test
+call run 33 /check /errout /fault:read:8 hello
 rem --- the largest fixture in 256 KB on an 8086
-agi16 /check world >o34.txt
-call rc 34
+call run 34 /check world
 EOS
 
 # dosbox MACHINE BATCH [-set SETTING]...
@@ -203,6 +207,8 @@ check() {
 }
 
 # rc STEP EXPECTED-STATUS
+# Checks the exit status, and that the machine state after the step is
+# the same as before it.
 rc() {
     got=$(tr -d ' \r' < "R$1.TXT" 2>/dev/null | sed 's/^rc//')
     if [ "$got" = "$2" ]; then
@@ -210,7 +216,51 @@ rc() {
     else
         not_ok "step $1: exit status ${got:-missing}, expected $2"
     fi
+    if [ ! -s "S$1A.TXT" ] || [ ! -s "S$1B.TXT" ]; then
+        not_ok "step $1: no machine state record"
+    elif cmp -s "S$1A.TXT" "S$1B.TXT"; then
+        ok
+    else
+        not_ok "step $1: machine state changed"
+        diff "S$1A.TXT" "S$1B.TXT" | sed 's/^/    /'
+    fi
 }
+
+# baseline STEP: the state before STEP is the BIOS's own: text mode 3,
+# the PIT at 18.2 Hz, the speaker off
+baseline() {
+    for want in 'video mode: 3' 'pit reload: 65536' 'speaker: 0'; do
+        if tr -d '\r' < "S$1A.TXT" 2>/dev/null | grep -qx "$want"; then
+            ok
+        else
+            not_ok "step $1: the state before it does not have '$want'"
+        fi
+    done
+}
+
+# breaks N FIELD: the harness noticed state /break: the records XNA and
+# XNB differ in FIELD's line and nowhere else
+breaks() {
+    lines=$(diff "X$1A.TXT" "X$1B.TXT" | grep '^[<>]')
+    if [ "$(printf '%s\n' "$lines" | grep -c "^[<>] $2: ")" = 2 ] &&
+       [ "$(printf '%s\n' "$lines" | wc -l)" = 2 ]; then
+        ok
+    else
+        not_ok "harness: state /break did not change only '$2'"
+        printf '%s\n' "$lines" | sed 's/^/    /'
+    fi
+}
+
+# the harness itself
+breaks 1 'video mode'
+breaks 2 'pit reload'
+breaks 3 'speaker'
+breaks 4 'free memory'
+# and /restore undid them all
+check "harness: /restore" cmp -s X1A.TXT X5A.TXT
+baseline 1
+baseline 20
+baseline 30
 
 # expect STEP < expected-lines; compares ON.TXT with CRs removed
 expect() {

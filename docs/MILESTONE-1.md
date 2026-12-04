@@ -133,7 +133,7 @@ ARCHITECTURE.md, "Test design".
       `make check`.
 - [ ] Check every COVERAGE.md signature against the AGI Specs command
       reference.
-- [ ] `tests/dos/state.exe`, and before-and-after state checks in
+- [x] `tests/dos/state.exe`, and before-and-after state checks in
       `tests/run.sh`.
 - [ ] `debug`: `/keys`, `/cycles`, `/dump`, `/capture`, `/fast`,
       `/nogfx`; the dump format document; `scripts/dump-diff`.
