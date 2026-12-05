@@ -105,7 +105,9 @@ There are two differences:
 - `src/pic.c`, `src/pic.h`: pictures: the load-time check, lines, pens, the fill
 - `src/view.c`, `src/view.h`: views: the load-time check and cel drawing
 - `src/obj.c`, `src/obj.h`: animated objects: placement, motion, the draw lists
-- `src/debug.c`, `src/debug.h`: the logical dump (`/dump`)
+- `src/debug.c`, `src/debug.h`: the logical dump (`/dump`) and the key script (`/keys`)
+- `src/number.c`, `src/number.h`: strict unsigned numbers, for the switches and the key script
+- `src/input.c`, `src/input.h`, `src/kbd.asm`: the keyboard: INT 16h, the arrow keys, `set.key` controllers, Ctrl-Break
 - `src/gfx_ega.c`, `src/gfx.h`: the display: the packed buffer, dirty rectangles, the EGA blitter, ROM font text, captures
 - `src/video.asm`, `src/video.h`: display adapter detection, the BIOS mode and font, register writes (JWasm)
 - `src/int21cnt.asm`: counts DOS calls, for `/int24test` (JWasm)
@@ -125,12 +127,12 @@ There are two differences:
   malformed-input tests
 - `scripts/check-captures`: checks the `/gfxtest` framebuffer captures
   against its own expansion of the test screens, and picture captures
-  against the expected maps
+  against the expected maps or a dump of the same moment
 - `scripts/check-dump`, `scripts/picmap.py`: read dumps strictly, and
   compare a dump's planes with a hand-authored map, or its state
 - `scripts/check-fill`: predicts the fill test pictures with a
   pixel-by-pixel search of its own
-- `tests/host/dumps.sh`: bad dumps the reader must reject
+- `tests/host/dumps.sh`: bad dumps the reader must reject, and records picked from files of several
 - `LICENSE-NAGI`: NAGI's notice, for the data `src/pic.c` derives from it
 - `tests/expect/pics/`: the hand-authored expected picture planes
 - `tests/expect/objs/`: the same for the object tests

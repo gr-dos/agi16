@@ -42,7 +42,8 @@ void dosio_write(int h, const void __far *buf, unsigned n, const char *path);
 extern unsigned dosio_fault_read;   /* /fault:read:N; 0 = none */
 /* /fault:write:N: the Nth write meets a critical error (as /fault:read)
    /fault:full:N: the Nth write writes half its bytes (a full disk)
-   /fault:close:N: the Nth close of a created file fails (DOS error 6) */
+   /fault:close:N: the Nth close of a created file fails (DOS error 6),
+   counting every created file, however many are open at once */
 extern unsigned dosio_fault_write, dosio_fault_full, dosio_fault_close;
 /* /int24test[:HH]: INT 24h with the flags HH (hex, default 38h: Fail,
    Retry and Ignore allowed); prints, then exits */

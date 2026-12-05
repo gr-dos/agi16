@@ -19,6 +19,7 @@
 #define V_OBJ_EDGE   5          /* and the edge */
 #define V_EGO_DIR    6          /* ego's direction, 0-8 */
 #define V_DELAY      10         /* the cycle delay, in 1/20 s */
+#define V_KEY        19         /* the key pressed this cycle */
 #define V_EGO_VIEW   16         /* ego's view, set by new.room */
 #define F_EGO_WATER  0          /* ego is wholly on water */
 #define F_EGO_HIDDEN 1          /* none of ego's cel was drawn */

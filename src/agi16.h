@@ -57,6 +57,10 @@ void err_hex(unsigned long n, int digits);      /* "0x" and digits */
 void err_end(int status);
 #pragma aux err_end aborts;
 
+/* "stopped by Ctrl-Break", status 4: from INT 23h or the keyboard */
+void err_break(void);
+#pragma aux err_break aborts;
+
 /* Write diagnostics to standard output instead of standard error, for
    the DOS tests (/errout), which cannot redirect standard error. */
 void err_to_stdout(void);

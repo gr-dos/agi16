@@ -25,6 +25,7 @@
 #include "gfx.h"
 #include "pic.h"
 #include "debug.h"
+#include "input.h"
 #include "obj.h"
 #include "view.h"
 
@@ -50,14 +51,13 @@
 #define A_DRAW       35
 #define A_POSITION   37
 #define A_SET_VIEW   41
+#define A_SET_KEY    121
 #define A_QUIT      134
 
 /* Tests */
 #define T_EQUALN      1
 #define T_ISSET       7
 #define T_CONTROLLER 12
-
-#define CONTROLLERS 50
 
 unsigned char vars[VARS];
 unsigned char flags[FLAGS];
@@ -87,7 +87,6 @@ static int pending(unsigned char op)
     case 99:    /* sound */
     case 100:   /* stop.sound */
     case 101:   /* print */
-    case 121:   /* set.key */
         return 1;
     }
     return 0;
@@ -455,7 +454,7 @@ static int test(unsigned lnum, unsigned off, unsigned char t,
     case T_ISSET:
         return flags[a[0]] != 0;
     case T_CONTROLLER:
-        return 0;                   /* no input yet */
+        return input_controller(a[0]);
     }
     not_implemented(lnum, off, "test command ", cmd_tests[t].name);
     return 0;
@@ -568,13 +567,16 @@ static void new_room(unsigned room)
     vars[V_ROOM] = (unsigned char)room;
     flags[F_NEW_ROOM] = 1;
     obj_new_room();
+    input_new_room();
     load(logics, RES_LOGIC, room);
 }
 
 static int with_video;
 
 /* The end of a run, after quit or the last cycle: with video, the last
-   frame blitted and the capture written (/capture); then the machine
+   frame blitted; the key script's dump and capture lines for this cycle
+   if quit ended it early (as the cycle stands: no further step); the
+   capture (/capture) and the final dump record; then the machine
    restored, /stats, and status 0. */
 static void finish(void)
 {
@@ -586,13 +588,15 @@ static void finish(void)
     ticks -= ticks_start;
     bios -= bios_start;
 
-    if (with_video) {
+    if (with_video)
         gfx_flush();
-        if (gfx_capture_path != NULL)
-            gfx_capture(gfx_capture_path);
-    }
-    if (debug_dump_path != NULL)
+    debug_cycle_end();          /* nothing left after a complete cycle */
+    if (with_video && gfx_capture_path != NULL)
+        gfx_capture(gfx_capture_path);
+    if (debug_dump_path != NULL) {
         debug_dump(debug_dump_path, cycle);
+        debug_dump_close();
+    }
     machine_restore();
     if (logic_stats) {
         out_str("cycles: ");
@@ -753,6 +757,9 @@ static int run(unsigned num, unsigned depth)
                 err_end(EXIT_DATA);
             }
             break;
+        case A_SET_KEY:
+            input_set_key(a[0], a[1], a[2]);
+            break;
         case A_QUIT:
             /* No prompt yet (the text module): quit at once. */
             finish();
@@ -771,6 +778,8 @@ void logic_run(unsigned long max_cycles, int video)
 
     /* The start of the game is a new.room to room 0, so f5 is set for
        the first cycle (to be confirmed against 2.936). */
+    if (debug_keys_path != NULL)
+        debug_keys_load(video);
     load(logics, RES_LOGIC, 0);
     flags[F_NEW_ROOM] = 1;
     gfx_alloc();
@@ -781,14 +790,21 @@ void logic_run(unsigned long max_cycles, int video)
         gfx_install();
     timer_snapshot(&ticks_start, &bios_start);
     last = ticks_start;
-    for (cycle = 1; max_cycles == 0 || cycle <= max_cycles; cycle++) {
-        /* The main loop, step 1 (ARCHITECTURE.md): wait until v10
-           twentieths of a second have passed since the last cycle
-           began. */
+    /* The cycle count never wraps: with no limit it stops at
+       4,294,967,295, and /cycles can be as high as that. */
+    for (cycle = 1;; cycle += cycle != 0xFFFFFFFFul) {
+        /* The main loop, steps 1-3 (ARCHITECTURE.md): the controllers
+           and v19 cleared; wait until v10 twentieths of a second have
+           passed since the last cycle began, polling the keyboard, as
+           NAGI does, so that keys are taken as soon as they come; then
+           poll once more. */
+        input_cycle_start();
+        debug_cycle_begin(cycle);
         if (!logic_fast)
             while (timer_ticks() - last <
                    (unsigned long)vars[V_DELAY] * TICKS_PER_DELAY)
-                ;
+                input_poll();
+        input_poll();
         last = timer_ticks();
         /* Steps 4-7: ego's direction, logic 0, the objects, the
            screen */
@@ -799,7 +815,9 @@ void logic_run(unsigned long max_cycles, int video)
         vars[V_OBJ_EDGE] = 0;
         obj_cycle_after();
         gfx_flush();
+        debug_cycle_end();              /* the key script's dumps */
+        if (cycle == max_cycles)
+            break;
     }
-    cycle--;                            /* the cycles that ran */
     finish();
 }

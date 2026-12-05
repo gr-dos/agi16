@@ -41,6 +41,9 @@ extern int obj_pic_shown;
    ego takes its direction from v6; after, again, then the objects are
    moved, cycled and redrawn. */
 void obj_cycle_before(void);
+
+/* Ego's direction as the objects have it (0 with no objects) */
+unsigned obj_ego_dir(void);
 void obj_cycle_after(void);
 
 /* The dump's OBJS section (docs/ARCHITECTURE.md, "Logical dumps"):

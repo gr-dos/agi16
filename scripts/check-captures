@@ -4,6 +4,7 @@
 usage: scripts/check-captures PREFIX
        scripts/check-captures --blank FILE
        scripts/check-captures --map MAP FILE
+       scripts/check-captures --dump DUMP FILE
 
 PREFIX is the path of the files /gfxtest:P wrote: PREFIX1.CAP to
 PREFIX3.CAP, and PREFIX.FNT (the ROM 8x8 font agi16 drew its text with,
@@ -22,6 +23,12 @@ four planes zero.
 
 --map MAP FILE checks a capture of a shown picture: the game area is the
 visual plane of the expected map MAP (tests/expect/pics/README.md), the
+rest of the screen black.
+
+--dump DUMP FILE checks a capture against a logical dump taken at the
+same moment (a key script's dump and capture lines of one cycle): the
+game area is the dump's visual plane (DUMP may name one record of
+several, PATH@N, PATH@N:K or PATH@N+, as in scripts/check-dump), the
 rest of the screen black.
 
 Exits 0 if every capture matches, 1 with the first difference if not.
@@ -176,6 +183,14 @@ def main():
     elif len(sys.argv) == 4 and sys.argv[1] == "--map":
         try:
             vis, _ = picmap.read_map(sys.argv[2])
+        except (picmap.MapError, OSError) as e:
+            errors = [str(e)]
+        else:
+            err = compare(sys.argv[3], planes(screen_pixels(vis, [], b"")))
+            errors = [err] if err else []
+    elif len(sys.argv) == 4 and sys.argv[1] == "--dump":
+        try:
+            vis, _ = picmap.dump_planes(sys.argv[2])
         except (picmap.MapError, OSError) as e:
             errors = [str(e)]
         else:

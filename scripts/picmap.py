@@ -5,6 +5,8 @@ dumps"), for scripts/check-dump and scripts/check-captures.
 This is a host-side test module. It is not part of agi16.exe.
 """
 
+import re
+
 W, H = 160, 168
 
 
@@ -77,19 +79,19 @@ def read_map(path):
 REQUIRED = {"VIS ": W * H, "PRI ": W * H, "VARS": 256, "FLAG": 32}
 
 
-def read_dump(path):
-    """A dump's cycle and its sections, {tag: bytes}. A section may appear
-    only once, and the required ones must all be there, each with its
-    length."""
-    data = open(path, "rb").read()
-    if len(data) < 14 or data[:8] != b"AGI16DMP":
-        raise MapError("%s: not a dump" % path)
-    version = int.from_bytes(data[8:10], "little")
+def parse_record(path, data, pos):
+    """The record at data[pos:]: its cycle, its sections {tag: bytes},
+    and where the next record starts. A section may appear only once,
+    and the required ones must all be there, each with its length."""
+    if len(data) - pos < 14 or data[pos:pos + 8] != b"AGI16DMP":
+        raise MapError("%s: not a dump record at byte %d" % (path, pos))
+    version = int.from_bytes(data[pos + 8:pos + 10], "little")
     if version != 1:
         raise MapError("%s: format %d, expected 1" % (path, version))
-    cycle = int.from_bytes(data[10:14], "little")
-    sections, pos = {}, 14
-    while pos < len(data):
+    cycle = int.from_bytes(data[pos + 10:pos + 14], "little")
+    sections = {}
+    pos += 14
+    while pos < len(data) and data[pos:pos + 8] != b"AGI16DMP":
         if pos + 8 > len(data):
             raise MapError("%s: a section header is cut off" % path)
         tag = data[pos:pos + 4].decode("ascii", "replace")
@@ -106,7 +108,60 @@ def read_dump(path):
         if len(sections[tag]) != n:
             raise MapError("%s: section %r has %d bytes, expected %d"
                            % (path, tag, len(sections[tag]), n))
-    return cycle, sections
+    return cycle, sections, pos
+
+
+def read_records(path):
+    """Every record of a dump file, in order: [(cycle, sections)]."""
+    data = open(path, "rb").read()
+    if data[:8] != b"AGI16DMP":
+        raise MapError("%s: not a dump" % path)
+    records, pos = [], 0
+    while pos < len(data):
+        cycle, sections, pos = parse_record(path, data, pos)
+        records.append((cycle, sections))
+    return records
+
+
+def read_dump(path):
+    """A dump's cycle and its sections, {tag: bytes}. A file may hold
+    several records (the key script's dump lines, then the end of the
+    run; src/debug.c), several of one cycle among them. Without @, the
+    file must hold one record. Otherwise:
+
+      PATH@N     the record of cycle N, which must be the only one
+      PATH@N:K   the Kth record of cycle N, from 1
+      PATH@N+    the last record (the end of the run), of cycle N
+    """
+    want = None
+    if "@" in path:
+        path, want = path.rsplit("@", 1)
+    records = read_records(path)
+    if want is None:
+        if len(records) != 1:
+            raise MapError("%s: %d records: name one with @CYCLE"
+                           % (path, len(records)))
+        return records[0]
+    m = re.fullmatch(r"(\d+)(?::([1-9]\d*)|(\+))?", want)
+    if m is None:
+        raise MapError("%s: bad record selector @%s (@N, @N:K or @N+)"
+                       % (path, want))
+    n, k, last = int(m.group(1)), m.group(2), m.group(3)
+    match = [r for r in records if r[0] == n]
+    if last:
+        if records[-1][0] != n:
+            raise MapError("%s: the last record is of cycle %d, not %d"
+                           % (path, records[-1][0], n))
+        return records[-1]
+    if k:
+        if int(k) > len(match):
+            raise MapError("%s: %d records of cycle %d, not %s"
+                           % (path, len(match), n, k))
+        return match[int(k) - 1]
+    if len(match) != 1:
+        raise MapError("%s: %d records of cycle %d, expected 1 (@%d:K "
+                       "picks one)" % (path, len(match), n, n))
+    return match[0]
 
 
 def dump_planes(path):

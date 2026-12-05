@@ -37,6 +37,10 @@ docs/COVERAGE.md.
             TEST_VIEW on small pictures, moved by setting v6 (OBJ_GAMES);
             the expected positions, edges, flags and pixels are worked
             out by hand in tests/run.sh and tests/expect/objs/
+    ikeys   ego at (20,100) on a blank picture, with keys mapped by
+            set.key (IKEYS); each cycle, v203-v207 record controllers
+            3-7, and controller 5 (q) quits; v10 = 1. Driven by key
+            scripts (/keys) and by DOSBox-X's AUTOTYPE in tests/run.sh
 
 This is a host-side test tool. It is not part of agi16.exe.
 """
@@ -364,6 +368,28 @@ def new_room(n):
     return bytes([0x12, n])
 
 
+def set_key(ascii, scan, c):
+    return bytes([0x79, ascii, scan, c])
+
+
+def controller(c):
+    return bytes([0x0C, c])
+
+
+def quit_game():
+    return bytes([0x86, 0])
+
+
+# ikeys: F1 is controller 3, Esc 4, q 5 (quit), and "a" both 6 and 7:
+# the first mapping wins (NAGI)
+IKEYS = (set_key(0, 59, 3) + set_key(27, 0, 4) + set_key(113, 0, 5)
+         + set_key(97, 0, 6) + set_key(97, 0, 7))
+IKEYS_CYCLE = (b"".join(assignn(200 + c, 0) + IF(controller(c),
+                                                 assignn(200 + c, 1))
+                        for c in (3, 4, 6, 7))
+               + IF(controller(5), quit_game()))
+
+
 def timeline(steps):
     """Logic code doing steps[c] in cycle c (1 is the first, when f5 is
     set). Flag 100 + c marks cycle c done; the conditions run from the
@@ -474,6 +500,9 @@ OBJ_GAMES = {
     # be the same.
     "obig": ([OPIC_BLANK], room_change(room(0, (0, 10, 150), view=2))),
     "osmall": ([OPIC_BLANK], room_change(room(0, (0, 10, 150)))),
+    "ikeys": ([OPIC_BLANK],
+              timeline({1: room(0, (0, 20, 100)) + IKEYS + assignn(10, 1)})
+              + IKEYS_CYCLE),
     # in one cycle: picture 0 shown, ego drawn (marking the screen),
     # picture 1 (blue) drawn and not shown
     "onoshow2": ([OPIC_BLANK, OPIC_BLUE],
