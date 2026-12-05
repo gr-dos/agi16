@@ -137,6 +137,9 @@ ARCHITECTURE.md, "Test design".
       `tests/run.sh`.
 - [ ] `debug`: `/keys`, `/cycles`, `/dump`, `/capture`, `/fast`,
       `/nogfx`; the dump format document; `scripts/dump-diff`.
+      *`/cycles`, `/capture`, `/fast` and `/nogfx` are in; `/dump`
+      writes format 1's plane, variable and flag sections; `/keys` and
+      `scripts/dump-diff` are still to come.*
 - [ ] `main`: exit statuses, and `machine_restore()` with the
       installation bitmask and INT 23h. *The statuses, the bitmask and
       the Ctrl-Break handler are in; each module adds its restore step
@@ -159,8 +162,11 @@ ARCHITECTURE.md, "Test design".
 - [x] `timer`: the INT 8 handler (60 Hz, BIOS chaining, EOI ownership),
       and the main loop with `v10`. The main loop's other steps (sound,
       input, motion, redrawing) come with their modules.
-- [ ] `pic`: all drawing commands and pens, and the flood fill with its
-      fixed span stack.
+- [x] `pic`: all drawing commands and pens, and the flood fill with its
+      fixed span stack. *Checked against hand-authored maps
+      (`tests/expect/pics/`); the Questive pictures still need their
+      locally captured oracle. Erasing and redrawing objects around
+      `draw.pic` comes with `obj`.*
 - [x] `gfx_ega`: mode 0Dh, the blit table, dirty rectangles, ROM font
       text, captures. *Clipping blits against an open text window comes
       with `text`; the game area's position (line 8) is to be confirmed

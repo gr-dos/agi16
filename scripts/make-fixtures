@@ -16,6 +16,12 @@ docs/COVERAGE.md.
             branches taken and skipped, gotos forward and back, and
             tests skipped by short-circuiting (CONTROL), traced by
             /nogfx /trace
+    pace    logic 0 only sets v10 to 2: the timer's pacing at XT speed,
+            with nothing else to slow a cycle down
+    plines, pfill, ppens
+            a picture each (PIC_LINES, PIC_FILL, PIC_PENS), drawn and
+            shown by logic 0, for the hand-authored expected maps in
+            tests/expect/pics/
 
 This is a host-side test tool. It is not part of agi16.exe.
 """
@@ -96,7 +102,60 @@ def IF(tests, body, orelse=None):
     return code + (orelse or b"")
 
 
+def load_pic(v):
+    return bytes([0x18, v])
+
+
+def draw_pic(v):
+    return bytes([0x19, v])
+
+
+SHOW_PIC = b"\x1a"
 RETURN = b"\x00"
+
+# Pictures (the AGI Specs, chapter 7). The expected visual and priority
+# planes of each are worked out by hand in tests/expect/pics/NAME.map.
+
+PIC_LINES = bytes([
+    0xF0, 0x01, 0xF2, 0x03,             # visual blue, priority 3
+    0xF6, 10, 10, 20, 10, 20, 15, 26, 18,   # flat, upright, sloped
+    0xF7, 40, 20, 0x22, 0xCC,           # relative: +2 +2, then -4 -4
+    0xF4, 60, 30, 35, 66, 32,           # y corner
+    0xF5, 80, 30, 84, 33,               # x corner
+    0xF1, 0xF3, 0xF6, 5, 5, 7, 5,       # both off: nothing drawn
+    0xF2, 0x05, 0xF6, 100, 100, 103, 100,   # priority 5 only
+    0xF0, 0x02, 0xF6, 150, 160, 200, 200,   # clamped to (159, 167)
+    0xFF,
+])
+
+PIC_FILL = bytes([
+    0xF0, 0x00,                         # black, priority off
+    0xF6, 10, 10, 30, 10, 30, 20, 10, 20, 10, 10,   # a box
+    0xF6, 60, 55, 65, 60, 60, 65, 55, 60, 60, 55,   # a diamond of 45-degree
+                                                     # lines
+    0xF0, 0x0E, 0xF2, 0x06, 0xF8, 20, 15,   # both on: fill the box
+    0xF0, 0x09, 0xF2, 0x08, 0xF8, 60, 60,   # fill the diamond: no leak
+    0xF0, 0x0F, 0xF8, 50, 50,           # filling with white: nothing
+    0xF0, 0x02, 0xF8, 10, 10,           # on the box's edge: nothing
+    0xF1, 0xF2, 0x07, 0xF8, 50, 50,     # priority only: through red
+    0xF2, 0x04, 0xF8, 5, 5,             # with red itself: nothing
+    0xFF,
+])
+
+PIC_PENS = bytes([
+    0xF0, 0x0C, 0xF2, 0x08,
+    0xF9, 0x00, 0xFA, 5, 5,             # solid circle 0: a pixel
+    0xF9, 0x12, 0xFA, 20, 20,           # solid rectangle 2
+    0xF9, 0x02, 0xFA, 40, 40,           # solid circle 2
+    0xF9, 0x13, 0xFA, 0, 0,             # rectangle 3, kept inside
+    0xF9, 0x11, 0xFA, 159, 167,         # rectangle 1, kept inside
+    0xF9, 0x23, 0xFA, 0x10, 80, 80,     # splatter circle 3, texture 10h
+    0xFF,
+])
+
+# Logic 0 of the picture games: draw picture 0 and show it
+SHOW_PICTURE_0 = (assignn(30, 0) + load_pic(30) + draw_pic(30) + SHOW_PIC
+                  + RETURN)
 
 # Each branch sets its own variable, so the trace shows which ran. Cycle 1
 # has f5 set (the start of the game) and v0 = 0.
@@ -158,23 +217,24 @@ def words_tok(words):
     return b"".join(o.to_bytes(2, "big") for o in index) + bytes(body) + b"\x00"
 
 
-def game(path, logics, words):
-    """Writes a game with the given logic resources (in VOL.0), no
-    pictures, views or sounds, one inventory item, and WORDS.TOK."""
+def game(path, logics, words, pictures=()):
+    """Writes a game with the given logic and picture resources (in
+    VOL.0), no views or sounds, one inventory item, and WORDS.TOK."""
     if os.path.exists(path):
         shutil.rmtree(path)
     os.makedirs(path)
     vol = bytearray()
-    logdir = bytearray()
-    for res in logics:
-        if len(res) > 65530:
-            die("a resource of %d bytes" % len(res))
-        off = len(vol)
-        logdir += bytes([off >> 16, (off >> 8) & 0xFF, off & 0xFF])
-        vol += b"\x12\x34\x00" + len(res).to_bytes(2, "little") + res
+    dirs = {"LOGDIR": bytearray(), "PICDIR": bytearray()}
+    for name, resources in (("LOGDIR", logics), ("PICDIR", pictures)):
+        for res in resources:
+            if len(res) > 65530:
+                die("a resource of %d bytes" % len(res))
+            off = len(vol)
+            dirs[name] += bytes([off >> 16, (off >> 8) & 0xFF, off & 0xFF])
+            vol += b"\x12\x34\x00" + len(res).to_bytes(2, "little") + res
     files = {
-        "LOGDIR": bytes(logdir),
-        "PICDIR": b"",
+        "LOGDIR": bytes(dirs["LOGDIR"]),
+        "PICDIR": bytes(dirs["PICDIR"]),
         "VIEWDIR": b"",
         "SNDDIR": b"",
         "VOL.0": bytes(vol),
@@ -196,6 +256,12 @@ def main():
     # 65,525 returns and the message section: 65,530 bytes
     game(os.path.join(out, "big"), [logic(ret * 65525)], words_tok([]))
     game(os.path.join(out, "control"), [logic(CONTROL)], words_tok([]))
+    game(os.path.join(out, "pace"), [logic(assignn(10, 2) + RETURN)],
+         words_tok([]))
+    for name, pic in (("plines", PIC_LINES), ("pfill", PIC_FILL),
+                      ("ppens", PIC_PENS)):
+        game(os.path.join(out, name), [logic(SHOW_PICTURE_0)],
+             words_tok([]), [pic])
 
 
 if __name__ == "__main__":

@@ -25,8 +25,16 @@
    the heap (26,880 bytes), allocated by gfx_install and never freed. */
 extern unsigned char __far *gfx_buf;
 
-/* Allocates the packed buffer (cleared), records the mode in use, then
-   sets mode 0Dh, setting MC_VIDEO in machine_changed first. Call after timer_install (docs/HARDWARE.md,
+/* y * GFX_W for each row: an 8086 multiply costs over 100 cycles. */
+extern unsigned gfx_row[GFX_H];
+
+/* Allocates the packed buffer (cleared) if it is not yet, before
+   anything changes, so that running out of memory is reported in text
+   mode. Also for /nogfx, which draws pictures with no display. */
+void gfx_alloc(void);
+
+/* Calls gfx_alloc, records the mode in use, then sets mode 0Dh, setting
+   MC_VIDEO in machine_changed first. Call after timer_install (docs/HARDWARE.md,
    "Installation and restoration"). */
 void gfx_install(void);
 
@@ -42,7 +50,8 @@ void gfx_restore(void);
 void gfx_dirty(unsigned x, unsigned y, unsigned w, unsigned h);
 void gfx_dirty_all(void);
 
-/* Copies the dirty rectangles from the packed buffer to the screen. */
+/* Copies the dirty rectangles from the packed buffer to the screen; with
+   no display (/nogfx), only forgets them. */
 void gfx_flush(void);
 
 /* Draws s in video memory only, in the ROM 8x8 font, from text cell

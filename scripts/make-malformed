@@ -259,6 +259,21 @@ RUN_CASES = [
 ]
 
 
+# Pictures that fail the load-time check (/check), each the picture 0 of
+# a game whose logic only returns
+def picture_game(pic):
+    return lambda g: fixtures.game(g, [fixtures.logic(F.RETURN)],
+                                   fixtures.words_tok([]), [pic])
+
+
+PIC_CASES = [
+    ("pnoend", b"\xf0\x01\xf6\x00\x00\x05\x05"),       # no FF
+    ("punk", b"\xf0\x01\xfb\x00\xff"),                   # command FB
+    ("parg", b"\xf6\x00\x00\xf0\xff"),                   # F0, no colour
+    ("pstray", b"\x05\xf0\x01\xff"),                      # an argument first
+]
+
+
 def words_offset(g):
     p = os.path.join(g, "WORDS.TOK")
     w = read(p)
@@ -288,7 +303,8 @@ CASES = [
     ("wprefix", "words", words_prefix),
     ("wlong", "words", words_long),
     ("wdigit", "words", words_digit),
-] + [(name, None, logic_game(code)) for name, code in SCAN_CASES + RUN_CASES]
+] + [(name, None, logic_game(code)) for name, code in SCAN_CASES + RUN_CASES] \
+  + [(name, None, picture_game(pic)) for name, pic in PIC_CASES]
 
 
 def main():

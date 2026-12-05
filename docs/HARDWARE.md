@@ -50,9 +50,10 @@ this means an XT with an EGA card.
 
 **EGA blitting.** One EGA byte per plane covers 8 screen pixels, which
 is 4 AGI pixels. Dirty rectangles are therefore widened to multiples of
-4 AGI pixels (ARCHITECTURE.md). A 256-entry word table (512 bytes)
-converts a pair of AGI pixels into their 4 plane nibbles. Each plane is
-written once, selected with the Sequencer map mask, using write mode 0.
+4 AGI pixels (ARCHITECTURE.md). For each row, the pairs of AGI pixels
+are turned into table indices once; then for each plane, selected with
+the Sequencer map mask in write mode 0, a byte is one OR of two lookups
+in that plane's tables (2 KB in all), with no shifts.
 
 **Placement.** The game area's 168 lines start at screen line 8, below
 the status line (text row 0); this is to be confirmed against 2.936.

@@ -102,6 +102,8 @@ There are two differences:
 - `src/logic.c`, `src/state.h`: the logic interpreter: the load-time bytecode scan, conditions, commands, the trace
 - `src/cmdtab.c`: the command table, generated from `docs/COVERAGE.md` by `scripts/gen-cmdtab` (`make cmdtab`)
 - `src/timer.c`, `src/int8.asm`: the 60 Hz timer: the INT 8 handler (JWasm), installing and restoring it
+- `src/pic.c`, `src/pic.h`: pictures: the load-time check, lines, pens, the fill
+- `src/debug.c`, `src/debug.h`: the logical dump (`/dump`)
 - `src/gfx_ega.c`, `src/gfx.h`: the display: the packed buffer, dirty rectangles, the EGA blitter, ROM font text, captures
 - `src/video.asm`, `src/video.h`: display adapter detection, the BIOS mode and font, register writes (JWasm)
 - `src/int21cnt.asm`: counts DOS calls, for `/int24test` (JWasm)
@@ -120,7 +122,11 @@ There are two differences:
 - `scripts/make-malformed`: makes the corrupted fixtures for the
   malformed-input tests
 - `scripts/check-captures`: checks the `/gfxtest` framebuffer captures
-  against its own expansion of the test screens
+  against its own expansion of the test screens, and picture captures
+  against the expected maps
+- `scripts/check-dump`, `scripts/picmap.py`: compare a dump's planes
+  with a hand-authored map
+- `tests/expect/pics/`: the hand-authored expected picture planes
 - `.github/workflows/ci.yml`: build and test on PRs and pushes to `main`
 - `.github/workflows/release.yml`: tag and release when `VERSION` changes
 
