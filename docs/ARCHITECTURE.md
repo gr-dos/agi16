@@ -158,6 +158,23 @@ the same cycle, and the screen keeps the old picture without ego. Text windows a
 memory, over the game area, and its rectangle is recorded. While it is
 open, game-area blits are clipped against it. Closing it blits the
 packed buffer back over its rectangle. No save buffer is needed.
+Opening one first blits the dirty rectangles, so the screen shows what
+the buffer holds (a `show.pic` earlier in the cycle) before the window
+covers it. The clipping rectangle is widened to whole EGA bytes, so up
+to 3 pixels on each side of an open window are brought up to date only
+when it closes (test 216 has ego walk through a window left open by
+`f15`).
+
+`print` (`src/text.c`) builds the text (`\` escapes, `%v`, `%m`, `%g`;
+`%s`, `%o` and `%w` give nothing until strings, the inventory and the
+parser exist), wraps it at 30 columns, centres the window in the 20
+rows below the status line, and waits for Enter or Esc (or `v21`
+half-seconds, or not at all with `f15`), all as NAGI does; the details,
+and where agi16 differs from 2.936 (its printf-style second pass over
+the text, which prints stack values for `%d` and the like), are in
+`src/text.c`. `quit(0)` asks "Press ENTER to quit. Press ESC to keep
+playing." the same way; `quit(1)` quits at once. Keys a window reads do
+not reach `v19` or the controllers.
 
 **Workspace** (MEMORY.md): the packed buffer (26,880 bytes), the blit
 tables (2,048), the flood-fill span stack (4,096), the cel row buffer
@@ -253,7 +270,7 @@ agi16 has test-only switches that produce explicit, documented outputs.
 | `/capture:FILE` | the framebuffer capture file. Written at each `capture` line that names no file of its own, and at the end of the run (`quit` or `/cycles`), after the last blit and before the mode is restored |
 | `/fast` | ignore `v10` and run cycles back to back; the sound and timer still run |
 | `/stats` | at the end of a run, after the machine is restored, print the cycles run, the timer ticks and the BIOS ticks that passed (counted from after the start-up: the timer, and the mode set; each end of the interval is one interrupts-off snapshot of both clocks), so the tests can check the 60 Hz rate and the BIOS chaining; then the most picture fill spans pending at once, and the heap in use at the end |
-| `/nogfx` | run without setting a video mode (core-only tests). Without it, agi16 needs an EGA and runs the same loop in mode 0Dh. So far that is the logic interpreter, the timer and the display: logic 0 once per cycle, each cycle `v10` twentieths of a second after the last, `quit` at once with no prompt. Pictures and objects are drawn into the packed buffer either way (`/dump` shows them), and shown only with video. Until their modules are written, the milestone 1 commands for text and sound are traced as `[pending]` and otherwise skipped, with or without video |
+| `/nogfx` | run without setting a video mode (core-only tests). Without it, agi16 needs an EGA and runs the same loop in mode 0Dh. So far that is the logic interpreter, the timer and the display: logic 0 once per cycle, each cycle `v10` twentieths of a second after the last. Pictures and objects are drawn into the packed buffer either way (`/dump` shows them), and shown only with video. Until their modules are written, the milestone 1 commands for sound are traced as `[pending]` and otherwise skipped, with or without video. A text window is laid out but not drawn, and still waits for its key |
 | `/trace` | print each logic command as it runs (below) |
 | `/check` | load every resource in the directory files, with all the load-time checks, list each with its length, then the `OBJECT` and `WORDS.TOK` counts and the peak heap use, and exit. It sets no video mode, so it needs no EGA |
 | `/errout` | write diagnostics to standard output instead of standard error, because the DOS test batches cannot redirect standard error |
@@ -301,11 +318,12 @@ cycles counted from 1 and in order; blank lines, and anything after a
 |---|---|
 | `N key A S` | in cycle N, the key with ASCII code A and scan code S, as INT 16h gives them (decimal, or hex with `0x`) |
 | `N key NAME` | the same for `up`, `down`, `left`, `right`, `home`, `end`, `pgup`, `pgdn`, `stop` (the keypad's 5), `enter`, `esc`, or `break` (Ctrl-Break, `0 0`) |
+| `N reply KEY` | a key (`A S` or a name) for a text window that waits in cycle N. The cycle's `dump` and `capture` lines that come before it in the script are done while the window is on the screen. If a window waits for Enter or Esc and the script has no reply left for its cycle, agi16 stops with a usage error rather than wait for ever; a window with `v21` set waits its time out instead |
 | `N dump` | at the end of cycle N, after the screen is updated (or when `quit` ends it), a record in the `/dump` file |
 | `N capture [FILE]` | at the same point, a capture to FILE, or to the `/capture` file (not with `/nogfx`) |
 
 A cycle's keys are all taken at its start (step 3), before its dumps and
-captures, whatever their order in the script. When `quit` ends a cycle
+captures, whatever their order in the script; replies wait for a window. When `quit` ends a cycle
 early, that cycle's `dump` and `capture` lines are still done, as the
 cycle stands (no further step), before the end of the run's own capture
 and dump record. Numbers are strict: decimal digits (leading zeros are

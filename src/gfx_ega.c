@@ -53,6 +53,23 @@ static struct rect {
 static unsigned nrects;
 static int all_dirty;
 
+/* The open text window, x0 and x1 multiples of 4; none if x0 == x1 */
+static struct rect window;
+
+/* Clips inclusive corners to the game area; 0 if nothing is left */
+static int clip(int *l, int *t, int *r, int *b)
+{
+    if (*l < 0)
+        *l = 0;
+    if (*t < 0)
+        *t = 0;
+    if (*r > GFX_W - 1)
+        *r = GFX_W - 1;
+    if (*b > GFX_H - 1)
+        *b = GFX_H - 1;
+    return *l <= *r && *t <= *b;
+}
+
 static void build_table(void)
 {
     unsigned i, p;
@@ -176,6 +193,93 @@ static void blit(unsigned x0, unsigned y0, unsigned x1, unsigned y1)
     vid_outw(SEQ, 0x0F02);              /* all planes, as the BIOS sets */
 }
 
+/* blit, leaving the open window alone */
+static void blit_around(unsigned x0, unsigned y0, unsigned x1, unsigned y1)
+{
+    const struct rect *w = &window;
+    unsigned top, bot;
+
+    if (w->x0 == w->x1 || x1 <= w->x0 || x0 >= w->x1 || y1 <= w->y0
+        || y0 >= w->y1) {
+        blit(x0, y0, x1, y1);
+        return;
+    }
+    top = y0 > w->y0 ? y0 : w->y0;
+    bot = y1 < w->y1 ? y1 : w->y1;
+    if (y0 < top)
+        blit(x0, y0, x1, top);
+    if (bot < y1)
+        blit(x0, bot, x1, y1);
+    if (x0 < w->x0)
+        blit(x0, top, w->x0, bot);
+    if (w->x1 < x1)
+        blit(w->x1, top, x1, bot);
+}
+
+/* With the Graphics Controller's set/reset, one write puts the colour in
+   all four planes, and its bit mask keeps the pixels outside the box: a
+   partial byte is read first, to load the latches the masked bits come
+   from; a whole byte is just written. */
+void gfx_box(int l, int t, int r, int b, unsigned char colour)
+{
+    unsigned y, i, first, last;
+    unsigned char lmask, rmask;
+
+    if (!(machine_changed & MC_VIDEO) || !clip(&l, &t, &r, &b))
+        return;
+    first = (unsigned)l * 2 / 8;
+    last = ((unsigned)r * 2 + 1) / 8;
+    lmask = (unsigned char)(0xFF >> ((unsigned)l * 2 % 8));
+    rmask = (unsigned char)(0xFF << (7 - ((unsigned)r * 2 + 1) % 8));
+    if (first == last)
+        lmask = rmask = (unsigned char)(lmask & rmask);
+    vid_outw(GC, (unsigned)colour << 8);        /* set/reset: the colour */
+    vid_outw(GC, 0x0F01);                       /* for all four planes */
+    for (y = (unsigned)t; y <= (unsigned)b; y++) {
+        unsigned char __far *d = VMEM((GFX_TOP + y) * LINE_BYTES + first);
+        volatile unsigned char latch;
+
+        vid_outw(GC, ((unsigned)lmask << 8) | 8);
+        latch = *d;
+        *d = 0xFF;
+        if (first == last)
+            continue;
+        vid_outw(GC, 0xFF08);
+        for (i = first + 1, d++; i < last; i++, d++)
+            *d = 0xFF;
+        vid_outw(GC, ((unsigned)rmask << 8) | 8);
+        latch = *d;
+        *d = 0xFF;
+    }
+    vid_outw(GC, 0xFF08);                       /* as the BIOS sets */
+    vid_outw(GC, 0x0001);
+    vid_outw(GC, 0x0000);
+}
+
+void gfx_window(int l, int t, int r, int b)
+{
+    if (!clip(&l, &t, &r, &b)) {
+        window.x0 = window.x1 = 0;
+        return;
+    }
+    window.x0 = (unsigned char)(l & ~3);
+    window.x1 = (unsigned char)((r + 4) & ~3);
+    window.y0 = (unsigned char)t;
+    window.y1 = (unsigned char)(b + 1);
+}
+
+void gfx_window_clear(void)
+{
+    window.x0 = window.x1 = 0;
+}
+
+void gfx_dirty_box(int l, int t, int r, int b)
+{
+    if (clip(&l, &t, &r, &b))
+        gfx_dirty((unsigned)l, (unsigned)t, (unsigned)(r - l + 1),
+                  (unsigned)(b - t + 1));
+}
+
 void gfx_flush(void)
 {
     unsigned i;
@@ -186,10 +290,10 @@ void gfx_flush(void)
         return;
     }
     if (all_dirty)
-        blit(0, 0, GFX_W, GFX_H);
+        blit_around(0, 0, GFX_W, GFX_H);
     else
         for (i = 0; i < nrects; i++)
-            blit(rects[i].x0, rects[i].y0, rects[i].x1, rects[i].y1);
+            blit_around(rects[i].x0, rects[i].y0, rects[i].x1, rects[i].y1);
     nrects = 0;
     all_dirty = 0;
 }

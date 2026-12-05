@@ -78,7 +78,7 @@ temporary allocations, and the resource heap.
 | Animated object table and draw lists | count × ~64 | the count comes from `OBJECT`: 16 in the fixtures (about 1,000); from the heap. Each draw list slot keeps its save area and reuses it within a room, growing it only for a larger cel, so moving objects do not allocate every cycle; after `new.room` they are freed once the old room's saved bytes have been put back |
 | Logic call stack and parser scratch | ~512 | the call depth limit is in ARCHITECTURE.md |
 | Cel row buffer | 160 | one decoded row of a cel, for drawing mirrored cels |
-| Text: message formatting buffer | ~1,024 | `%` substitutions, wrapping |
+| Text: message formatting buffers | ~2,200 | the text after `%` substitutions (1,024 characters, more cut off) with a bit each saying which are literal (128), and the wrapped text (1,045) |
 | `OBJECT`, decrypted | file size | the item names, for the inventory (8 bytes in the fixtures) |
 | `WORDS.TOK`, as read | file size | already indexed by letter, so it is kept as it is for `said` (53 bytes in the fixtures, a few KB in Sierra games) |
 

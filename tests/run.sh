@@ -85,6 +85,10 @@ objfail="rnoview rdrawnov rdir rnowhere"
 # KB<n>.TXT (kmissing has none), and its message is checked below.
 badkeys="kmissing korder kzero kaction kname krange knonum kextra knodump knogfx knoaction klines knul kcr kneg kplus kover khex"
 
+# ENTER2.TXT: Enter for the message window each Questive game opens in
+# cycle 2 (its room description, or hello's greeting)
+printf '2 reply enter\n' > ENTER2.TXT
+
 cat > rc.bat <<'EOS'
 @echo off
 if errorlevel 4 goto rc4
@@ -152,7 +156,7 @@ call run 5 one two
 rem --- adapter detection
 call run 6 --info
 rem --- a game runs in mode 0Dh (nothing is drawn yet), and is captured
-call run 7 /cycles:3 /capture:H.CAP hello
+call run 7 /cycles:3 /capture:H.CAP /keys:ENTER2.TXT hello
 rem --- no game in the current directory
 call run 8 /errout
 rem --- critical errors (docs/HARDWARE.md): the handler under DOS 5.0,
@@ -183,23 +187,23 @@ rem --- the hand-written games: a real dictionary, and a peak past 64 KiB
 call run 44 /check words
 call run 45 /check big
 rem --- the logic interpreter without video, traced
-call run 46 /nogfx /cycles:2 /trace hello
-call run 47 /nogfx /cycles:3 /trace world
+call run 46 /nogfx /cycles:2 /trace /keys:ENTER2.TXT hello
+call run 47 /nogfx /cycles:3 /trace /keys:ENTER2.TXT world
 call run 48 /nogfx /cycles:1 /trace control
 rem --- the 60 Hz timer: 31 cycles at v10 = 2, then back to back
-call run 49 /nogfx /cycles:31 /stats world
-call run 87 /nogfx /cycles:31 /stats /fast world
+call run 49 /nogfx /cycles:31 /stats /keys:ENTER2.TXT world
+call run 87 /nogfx /cycles:31 /stats /fast /keys:ENTER2.TXT world
 rem --- video: the test screens, timing with video, a data error in mode 0Dh
 call run 16 /gfxtest:G
-call run 17 /cycles:3 /stats world
+call run 17 /cycles:3 /stats /keys:ENTER2.TXT world
 call run 19 /gfxtest:TOOLONG
 rem --- the capture failing, with the timer and mode 0Dh in: a path that
 rem --- cannot be created, a critical error on a write, a full disk, and
 rem --- the close failing
-call run 24 /cycles:2 /errout /capture:NODIR\X.CAP world
-call run 25 /cycles:2 /errout /capture:W.CAP /fault:write:3 world
-call run 26 /cycles:2 /errout /capture:W.CAP /fault:full:1 world
-call run 27 /cycles:2 /errout /capture:W.CAP /fault:close:1 world
+call run 24 /cycles:2 /errout /capture:NODIR\X.CAP /keys:ENTER2.TXT world
+call run 25 /cycles:2 /errout /capture:W.CAP /fault:write:3 /keys:ENTER2.TXT world
+call run 26 /cycles:2 /errout /capture:W.CAP /fault:full:1 /keys:ENTER2.TXT world
+call run 27 /cycles:2 /errout /capture:W.CAP /fault:close:1 /keys:ENTER2.TXT world
 rem --- the exit safeguard failing on the video-only path
 call run 94 /errout /fault:atexit /gfxtest:F
 rem --- pictures against hand-authored maps: dumped without video, then
@@ -216,7 +220,7 @@ call run 103 /check /errout bad\punk
 call run 104 /check /errout bad\parg
 call run 105 /check /errout bad\pstray
 rem --- the Questive pictures, with video
-call run 106 /cycles:3 /capture:RM.CAP /stats room
+call run 106 /cycles:3 /capture:RM.CAP /stats /keys:ENTER2.TXT room
 rem --- incomplete coordinate groups, one of each kind
 call run 111 /check /errout bad\pcorny
 call run 112 /check /errout bad\pcornx
@@ -250,7 +254,7 @@ call run 137 /nogfx /cycles:2 /dump:O7.DMP opri
 call run 138 /nogfx /cycles:50 /dump:O8.DMP ocontact
 call run 139 /nogfx /cycles:12 /dump:O9.DMP oroom
 call run 140 /cycles:8 /capture:ON.CAP /dump:ON.DMP onoshow
-call run 141 /cycles:3 /capture:EG.CAP /dump:EG.DMP ego
+call run 141 /cycles:3 /capture:EG.CAP /dump:EG.DMP /keys:ENTER2.TXT ego
 call run 142 /nogfx /cycles:2 /dump:OH.DMP ohide
 call run 145 /nogfx /cycles:1 /dump:OF.DMP ofar
 call run 146 /nogfx /cycles:14 /dump:OL1.DMP olayers
@@ -270,10 +274,11 @@ rem --- malformed input
 EOS
 # The key scripts. K1: Questive's ego walks right from (80,140) for 8
 # cycles, stops, walks up for 7, and Alt-Z (set.key's controller 1 in
-# its logic 0) quits; with CRLF, a comment and a blank line.
-printf '# the ego walk\r\n2 dump\r\n3 key right\r\n10 dump\r\n\r\n11 key right   # again: stop\r\n13 dump\r\n14 key up\r\n20 dump\r\n21 key 0 44\r\n' > K1.TXT
+# its logic 0) asks to quit (quit(0)), answered Enter; with CRLF, a
+# comment and a blank line. Enter closes its room description first.
+printf '# the ego walk\r\n2 reply enter\r\n2 dump\r\n3 key right\r\n10 dump\r\n\r\n11 key right   # again: stop\r\n13 dump\r\n14 key up\r\n20 dump\r\n21 key 0 44\r\n21 reply enter\r\n' > K1.TXT
 # K2: a dump and a capture of the same cycle, the capture named
-printf '3 key right\n10 capture K2.CAP\n10 dump\n' > K2.TXT
+printf '2 reply enter\n3 key right\n10 capture K2.CAP\n10 dump\n' > K2.TXT
 # K3: ikeys' controllers, v19, and the direction keys
 cat > K3.TXT <<'EOS'
 3 key 0 59
@@ -295,7 +300,7 @@ cat > K3.TXT <<'EOS'
 EOS
 # K4: q quits in cycle 6; K5: Ctrl-Break in cycle 4
 printf '6 key 113 16\n' > K4.TXT
-printf '4 key break\n' > K5.TXT
+printf '2 reply enter\n4 key break\n' > K5.TXT
 step=186
 for case in $badkeys; do
     case $case in
@@ -327,7 +332,7 @@ for case in $badkeys; do
 done
 # 204: a capture created and closed while the dump file is open; the
 # second close (the dump's, at the end) fails
-printf '1 dump\n2 capture KF.CAP\n' > KF.TXT
+printf '1 dump\n2 reply enter\n2 capture KF.CAP\n' > KF.TXT
 # 205: numbers: leading zeros are decimal, hex either case, the largest
 # cycle; the last line has no LF
 printf '3 key 010 0x1e\n3 dump\n4 key 0x61 0X1E\n4 dump\n4294967295 dump' > KG.TXT
@@ -341,7 +346,37 @@ call run 207 /nogfx /cycles:-1 hello
 call run 208 /nogfx /cycles:4294967296 hello
 call run 209 /nogfx /cycles:+5 hello
 call run 210 /nogfx /fault:read:-1 /cycles:2 hello
+rem --- text windows
+call run 211 /cycles:5 /keys:KH.TXT /capture:HE.CAP /dump:HE.DMP hello
+call run 212 /cycles:5 /keys:KR.TXT /capture:RE.CAP /dump:RE.DMP room
+call run 213 /cycles:8 /keys:KT.TXT /capture:TME.CAP /dump:TM.DMP tmsg
+call run 214 /nogfx /cycles:3 /errout /keys:KN.TXT tmsg
+call run 215 /cycles:20 /keys:KQP.TXT /dump:TQ.DMP tquit
+call run 216 /fast /cycles:76 /keys:KW.TXT /capture:TWE.CAP /dump:TW.DMP twindow
 EOS
+# The text scripts: a capture of each window while it waits, then its
+# reply. KT's first reply ("a") is ignored, and the dump and capture
+# before the next are done with the window still open.
+printf '2 capture HW.CAP\n2 reply enter\n' > KH.TXT
+printf '2 capture RW.CAP\n2 reply enter\n' > KR.TXT
+cat > KT.TXT <<'EOS'
+2 reply 97 30
+2 dump
+2 capture T2.CAP
+2 reply enter
+3 capture T3.CAP
+3 reply esc
+4 capture T4.CAP
+4 reply enter
+5 capture T5.CAP
+5 reply enter
+6 capture T6.CAP
+6 reply enter
+7 dump
+EOS
+printf '2 key esc\n' > KN.TXT
+printf '3 capture QP.CAP\n3 reply esc\n4 dump\n5 reply enter\n' > KQP.TXT
+printf '70 capture TW.CAP\n70 dump\n75 reply enter\n' > KW.TXT
 step=50
 for case in $malformed; do
     printf 'call run %d /check /errout bad\\%s\n' "$step" "$case" >> ega.bat
@@ -386,18 +421,18 @@ call run 38 /timertest
 call run 33 /check /errout /fault:read:8 hello
 rem --- the largest fixture in 256 KB on an 8086
 call run 34 /check world
-call run 35 /nogfx /cycles:3 world
+call run 35 /nogfx /cycles:3 /keys:ENTER2.TXT world
 rem --- mode 0Dh on an EGA 8086
 call run 39 /gfxtest:M
-call run 28 /cycles:3 /capture:M.CAP hello
-call run 29 /cycles:2 /errout /capture:W2.CAP /fault:write:3 world
+call run 28 /cycles:3 /capture:M.CAP /keys:ENTER2.TXT hello
+call run 29 /cycles:2 /errout /capture:W2.CAP /fault:write:3 /keys:ENTER2.TXT world
 call run 93 /cycles:31 /stats pace
 rem --- pictures on the EGA 8086
 call run 107 /cycles:1 /capture:MPF.CAP pfill
 call run 108 /nogfx /cycles:1 /dump:MPP.DMP ppens
 rem --- how long world's picture takes to draw, and to show, at XT speed
-call run 109 /nogfx /cycles:2 /fast /stats world
-call run 110 /cycles:2 /fast /stats world
+call run 109 /nogfx /cycles:2 /fast /stats /keys:ENTER2.TXT world
+call run 110 /cycles:2 /fast /stats /keys:ENTER2.TXT world
 call run 36 /nogfx /cycles:31 /stats pace
 rem --- objects on the EGA 8086
 call run 143 /nogfx /cycles:40 /dump:MO.DMP oright
@@ -789,7 +824,7 @@ expect 46 <<'EOS'
 2 0:0012 if (controller(c1)) -> false
 2 0:001A call.v(v0)
 2 1:0000 if (isset(f5)) -> true
-2 1:0006 print(m1) "Hello, World!" [pending]
+2 1:0006 print(m1) "Hello, World!"
 2 1:0008 quit(1)
 EOS
 rc 47 0
@@ -816,7 +851,7 @@ expect 47 <<'EOS'
 2 1:001E position(o0,80,140)
 2 1:0022 draw(o0)
 2 1:0024 show.pic()
-2 1:0025 print(m1) "You are on a sandy beach on Gull Island. Above you, the old lighthouse stands on its headland." [pending]
+2 1:0025 print(m1) "You are on a sandy beach on Gull Island. Above you, the old lighthouse stands on its headland."
 2 1:0027 if (equaln(v2,2)) -> false
 2 1:0030 return()
 2 0:001E return()
@@ -1224,6 +1259,79 @@ for s in 207 208 209 210; do
     expect $s < /dev/null
 done
 
+# Text windows, checked against captures built from the text alone
+# (scripts/check-captures --window, with G.FNT from step 16). Each
+# window's text cell is worked out by hand: column (40 - widest) / 2,
+# row ((20 - lines - 1) >> 1) + 2 (centred in 20 rows below the status
+# line, NAGI).
+# window STEP DUMP CAP COL ROW LINE...
+window() {
+    s=$1
+    d=$2
+    c=$3
+    shift 3
+    if out=$(python3 -I "$top/scripts/check-captures" --window "$work/$d" "$work/G.FNT" "$work/$c" "$@" 2>&1); then
+        ok
+    else
+        not_ok "step $s: $out"
+    fi
+}
+# 211: hello's greeting, 13 wide, 1 line: cell (13,11); Enter, then its
+# quit(1); the window is gone from the final capture
+rc 211 0
+expect 211 < /dev/null
+window 211 HE.DMP HW.CAP 13 11 "Hello, World!"
+check "step 211: closed" python3 -I "$top/scripts/check-captures" --dump "$work/HE.DMP" "$work/HE.CAP"
+# 212: room's description over its picture, wrapped at 30 columns into
+# 4 lines, 28 wide: cell (6,9)
+rc 212 0
+expect 212 < /dev/null
+window 212 RE.DMP RW.CAP 6 9 "You are on a sandy beach on" "Gull Island. Above you, the" "old lighthouse stands on its" "headland."
+check "step 212: closed" python3 -I "$top/scripts/check-captures" --dump "$work/RE.DMP" "$work/RE.CAP"
+# 213: tmsg's windows, 2 lines each (cell row 10) but the last
+rc 213 0
+expect 213 < /dev/null
+check "step 213: records" python3 -I "$top/scripts/check-dump" --records 2,7,8 "$work/TM.DMP"
+# the ignored "a" reached neither v19 nor anything else
+obj_expect 213 TM.DMP@2 v19=0
+# substitutions: 007 (v30 = 7, 3 digits), "pears" (message 2), the
+# escaped %x as it is, 200 (v31); 31 characters wrap at the last space
+window 213 TM.DMP@2 T2.CAP 7 10 "007 apples, pears and %x." "A=200"
+# exactly 30 characters still break at the last space
+window 213 TM.DMP@2 T3.CAP 9 10 "abcdefghij abcdefghij" "abcdefgh"
+# no space: a hard break at 30
+window 213 TM.DMP@2 T4.CAP 5 10 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" "xxxxx"
+# an escaped space is not a place to break
+window 213 TM.DMP@2 T5.CAP 5 10 "aaaaaaaaaaaaaaaaaaaaaaaaa bbbb" "bbb"
+# 800 characters: too verbose, 5 lines, 25 wide: cell (7,9)
+window 213 TM.DMP@2 T6.CAP 7 9 "Message too verbose:" "" '"x x x x x x x x x x ..."' "" "Press ESC to continue."
+# cycle 7's dump line comes before any reply, so it is taken while the
+# timed window is open (v21 still 1); the window then closed by itself
+# and cleared v21 (the end of the run)
+obj_expect 213 TM.DMP@7 v21=1
+obj_expect 213 TM.DMP@8 v21=0
+check "step 213: closed" python3 -I "$top/scripts/check-captures" --dump "$work/TM.DMP@8" "$work/TME.CAP"
+# 214: a window waits and the script has no reply: a usage error
+rc 214 1
+expect 214 <<'EOS'
+agi16: KN.TXT: cycle 2: a window waits for Enter or Esc, and the script has no reply for it
+EOS
+# 215: quit(0)'s prompt, 26 wide, 2 lines: cell (7,10); Esc plays on
+# (a record at cycle 4), Enter in cycle 5 quits
+rc 215 0
+expect 215 < /dev/null
+check "step 215: records" python3 -I "$top/scripts/check-dump" --records 4,5 "$work/TQ.DMP"
+window 215 TQ.DMP@4 QP.CAP 7 10 "Press ENTER to quit." "Press ESC to keep playing."
+# 216: a window left open (f15) while ego walks through it from x 40 to
+# about 108: blits are clipped around it, so it is whole at cycle 70;
+# ego, now beyond it, is on the screen as in the buffer. In cycle 75 a
+# second window replaces it, and once that closes the screen is the
+# buffer again.
+rc 216 0
+expect 216 < /dev/null
+window 216 TW.DMP@70 TW.CAP 19 11 "Hi"
+check "step 216: closed" python3 -I "$top/scripts/check-captures" --dump "$work/TW.DMP@76" "$work/TWE.CAP"
+
 # views that fail the load-time check
 view_message() {
     case $1 in
@@ -1490,12 +1598,13 @@ expect 108 < /dev/null
 map_check 108 ppens MPP.DMP
 # measured, not gated (docs/MEMORY.md, "Speed"): the ticks of two
 # back-to-back cycles of world, the first drawing its picture, without
-# and with video
+# and with video; with video, the second also opens and closes its room
+# description's window
 rc 109 0
 rc 110 0
 note "world's picture on the 8086 at cycles=300:" \
     "$(tr -d '\r' 2>/dev/null < O109.TXT | sed -n 's/^ticks: //p') ticks to draw," \
-    "$(tr -d '\r' 2>/dev/null < O110.TXT | sed -n 's/^ticks: //p') to draw and show (60 a second)"
+    "$(tr -d '\r' 2>/dev/null < O110.TXT | sed -n 's/^ticks: //p') to draw and show, with the window (60 a second)"
 # the same at XT speed: the 8086 at cycles=300 takes a few ticks more
 rc 36 0
 timing_check 36 31 180 189
