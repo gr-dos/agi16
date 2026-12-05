@@ -70,10 +70,11 @@ temporary allocations, and the resource heap.
 | Code | 40,000-65,536 | the CI gate is 65,536 bytes for the whole `.EXE` (below) |
 | `DGROUP`: static data and stack | ~8,000 | |
 | Picture buffer: visual (low nibble) + priority (high nibble), 160×168 | 26,880 | one allocation from the heap when the display starts (not static: a static far array is stored in the `.EXE`, which it would double); see ARCHITECTURE.md, "Compositing" |
-| EGA blit table: 2 AGI pixels → 4 plane nibbles | 512 | 256 words |
+| EGA blit tables: 2 AGI pixels → a plane's nibble, high and low, for each plane | 2,048 | 2 × 4 × 256 bytes; the earlier 512-byte word table needed a shift by up to 12 bits a byte (see "Speed") |
+| Packed buffer row offsets | 336 | 168 words: `y × 160` without a multiply |
 | Interpreter state: 256 variables, 256 flags, 24 strings × 40, controllers, key map | ~1,500 | |
 | The 4 `*DIR` tables, as read | ≤ 3,072 | at most 256 × 3 bytes each |
-| Flood-fill span stack | 4,096 | fixed size. On overflow the fill falls back to rescanning, which is slower but bounded; it never grows |
+| Flood-fill span stack | 4,096 | fixed size: 1,024 spans of 4 bytes. It never grows. **Overflow is a data error** ("the fill's span stack (1024 entries) is full"), not a fallback to rescanning as first planned: a correct rescan must know which pixels this fill painted, which takes a 3,360-byte bitmap. The Questive pictures peak at 7 spans (`/stats`), and 2.936's own fill stack is 2,560 bytes of 7-byte entries, about 365, by NAGI's account. `/fault:spans:N` tests the error |
 | Animated object table | count × ~48 | the count comes from `OBJECT`: 16 in the fixtures (768); Sierra games use more |
 | Logic call stack and parser scratch | ~512 | the call depth limit is in ARCHITECTURE.md |
 | Cel row buffer | 160 | one decoded row of a cel, for drawing mirrored cels |
@@ -135,6 +136,18 @@ On a 640 KB machine the heap is about 4 times as large.
 - Loading and discarding follow the game's own `load.*` and `discard.*`
   commands. agi16 does not cache anything the game discarded, which
   keeps memory behaviour predictable and comparable with the original.
+
+## Speed
+
+Measured on DOSBox-X's 8086 at `cycles=300`, about the speed of a
+4.77 MHz 8088 (`tests/run.sh` prints it as a note, steps 109 and 110),
+for Questive's `world` picture: about 205 ticks at 60 Hz (3.4 s) to draw
+it with the C picture code, and about 150 more (2.5 s) to show it with
+the C blitter, roughly 28 instructions a screen byte. These are the
+measurements the design asks for before moving code to assembly
+(ARCHITECTURE.md, "Modules"); the blitter is the first candidate, then
+the fill. The blitter went from about 240 ticks to 150 by removing a
+variable shift and a multiply from its inner loop.
 
 ## Executable size
 

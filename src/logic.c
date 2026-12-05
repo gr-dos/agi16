@@ -23,6 +23,8 @@
 #include "state.h"
 #include "timer.h"
 #include "gfx.h"
+#include "pic.h"
+#include "debug.h"
 
 #define OP_IF    0xFF
 #define OP_GOTO  0xFE
@@ -38,6 +40,8 @@
 #define A_CALL       22
 #define A_CALL_V     23
 #define A_LOAD_PIC   24
+#define A_DRAW_PIC   25
+#define A_SHOW_PIC   26
 #define A_DISCARD_PIC 27
 #define A_LOAD_VIEW  30
 #define A_QUIT      134
@@ -73,8 +77,6 @@ static unsigned long cycle;
 static int pending(unsigned char op)
 {
     switch (op) {
-    case 25:    /* draw.pic */
-    case 26:    /* show.pic */
     case 33:    /* animate.obj */
     case 35:    /* draw */
     case 37:    /* position */
@@ -249,6 +251,8 @@ static void load(struct loaded *t, int kind, unsigned num)
         t[num].p = res_load(kind, num, &t[num].len);
         if (kind == RES_LOGIC)
             logic_scan(num, t[num].p, t[num].len);
+        else if (kind == RES_PICTURE)
+            pic_scan(num, t[num].p, t[num].len);
     }
 }
 
@@ -581,6 +585,8 @@ static void finish(void)
         if (gfx_capture_path != NULL)
             gfx_capture(gfx_capture_path);
     }
+    if (debug_dump_path != NULL)
+        debug_dump(debug_dump_path, cycle);
     machine_restore();
     if (logic_stats) {
         out_str("cycles: ");
@@ -589,6 +595,8 @@ static void finish(void)
         out_uint(ticks);
         out_str("\nbios ticks: ");
         out_uint(bios);
+        out_str("\nfill spans: ");
+        out_uint(pic_spans_peak);
         out_str("\n");
     }
     exit(EXIT_OK);
@@ -680,6 +688,26 @@ static int run(unsigned num, unsigned depth)
         case A_LOAD_PIC:
             load(pictures, RES_PICTURE, vars[a[0]]);
             break;
+        case A_DRAW_PIC: {
+            unsigned n = vars[a[0]];
+
+            /* The objects are erased first and redrawn after, when the
+               object module arrives (ARCHITECTURE.md, "Picture
+               changes"). */
+            if (pictures[n].p == NULL) {
+                logic_error(num, off);
+                err_str("draw.pic: picture ");
+                err_uint(n);
+                err_str(" is not loaded");
+                err_end(EXIT_DATA);
+            }
+            pic_draw(n, pictures[n].p);
+            break;
+        }
+        case A_SHOW_PIC:
+            gfx_dirty_all();
+            gfx_flush();
+            break;
         case A_DISCARD_PIC:
             discard(pictures, vars[a[0]]);
             break;
@@ -706,6 +734,7 @@ void logic_run(unsigned long max_cycles, int video)
        the first cycle (to be confirmed against 2.936). */
     load(logics, RES_LOGIC, 0);
     flags[F_NEW_ROOM] = 1;
+    gfx_alloc();
     timer_install();
     with_video = video;
     if (video)

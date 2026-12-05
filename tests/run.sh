@@ -192,6 +192,42 @@ call run 26 /cycles:2 /errout /capture:W.CAP /fault:full:1 world
 call run 27 /cycles:2 /errout /capture:W.CAP /fault:close:1 world
 rem --- the exit safeguard failing on the video-only path
 call run 94 /errout /fault:atexit /gfxtest:F
+rem --- pictures against hand-authored maps: dumped without video, then
+rem --- captured and dumped with it; the fill's stack running out
+call run 95 /nogfx /cycles:1 /dump:PL.DMP plines
+call run 96 /nogfx /cycles:1 /dump:PF.DMP pfill
+call run 97 /nogfx /cycles:1 /dump:PP.DMP ppens
+call run 98 /cycles:1 /capture:PLV.CAP /dump:PLV.DMP plines
+call run 99 /cycles:1 /capture:PFV.CAP pfill
+call run 100 /cycles:1 /capture:PPV.CAP ppens
+call run 101 /nogfx /cycles:1 /errout /fault:spans:1 pfill
+call run 102 /check /errout bad\pnoend
+call run 103 /check /errout bad\punk
+call run 104 /check /errout bad\parg
+call run 105 /check /errout bad\pstray
+rem --- the Questive pictures, with video
+call run 106 /cycles:3 /capture:RM.CAP /stats room
+rem --- incomplete coordinate groups, one of each kind
+call run 111 /check /errout bad\pcorny
+call run 112 /check /errout bad\pcornx
+call run 113 /check /errout bad\prel
+call run 114 /check /errout bad\pabs
+call run 115 /check /errout bad\pfillodd
+call run 116 /check /errout bad\pplot
+call run 117 /check /errout bad\psplat
+rem --- draw.pic changes the buffer; only show.pic changes the screen
+call run 118 /cycles:1 /capture:NS.CAP /dump:NS.DMP pnoshow
+call run 119 /cycles:1 /capture:SH.CAP /dump:SH.DMP pshow
+rem --- fills against an independent pixel-by-pixel search
+call run 120 /nogfx /cycles:1 /dump:F0.DMP frooms
+call run 121 /nogfx /cycles:1 /dump:F1.DMP fcomb
+call run 122 /nogfx /cycles:1 /dump:F2.DMP fisland
+call run 123 /nogfx /cycles:1 /dump:F3.DMP fsnake
+call run 124 /nogfx /cycles:1 /dump:F4.DMP fscreen
+call run 125 /nogfx /cycles:1 /dump:F5.DMP fapart
+call run 127 /nogfx /cycles:1 /dump:F7.DMP fturn
+rem --- the dump's variables, flags and cycle
+call run 126 /nogfx /cycles:3 /dump:ST.DMP state
 rem --- malformed input
 EOS
 step=50
@@ -231,10 +267,16 @@ call run 34 /check world
 call run 35 /nogfx /cycles:3 world
 rem --- mode 0Dh on an EGA 8086
 call run 39 /gfxtest:M
-call run 28 /cycles:3 /capture:M.CAP world
+call run 28 /cycles:3 /capture:M.CAP hello
 call run 29 /cycles:2 /errout /capture:W2.CAP /fault:write:3 world
-call run 93 /cycles:31 /stats world
-call run 36 /nogfx /cycles:31 /stats world
+call run 93 /cycles:31 /stats pace
+rem --- pictures on the EGA 8086
+call run 107 /cycles:1 /capture:MPF.CAP pfill
+call run 108 /nogfx /cycles:1 /dump:MPP.DMP ppens
+rem --- how long world's picture takes to draw, and to show, at XT speed
+call run 109 /nogfx /cycles:2 /fast /stats world
+call run 110 /cycles:2 /fast /stats world
+call run 36 /nogfx /cycles:31 /stats pace
 EOS
 
 # dosbox MACHINE BATCH [-set SETTING]...
@@ -258,6 +300,7 @@ dosbox ega min.bat -set "cpu cputype=8086" -set "cpu cycles=300" \
 # checks
 
 ok()     { pass=$((pass + 1)); }
+note()   { echo "note: $*"; }
 not_ok() { echo "FAIL: $*"; fail=$((fail + 1)); }
 
 # check NAME COMMAND...
@@ -629,7 +672,7 @@ expect 47 <<'EOS'
 2 1:0000 if (isset(f5)) -> true
 2 1:0006 assignn(v200,0)
 2 1:0009 load.pic(v200)
-2 1:000B draw.pic(v200) [pending]
+2 1:000B draw.pic(v200)
 2 1:000D discard.pic(v200)
 2 1:000F animate.obj(o0) [pending]
 2 1:0011 load.view(0)
@@ -638,7 +681,7 @@ expect 47 <<'EOS'
 2 1:001C reset(f201)
 2 1:001E position(o0,80,140) [pending]
 2 1:0022 draw(o0) [pending]
-2 1:0024 show.pic() [pending]
+2 1:0024 show.pic()
 2 1:0025 print(m1) "You are on a sandy beach on Gull Island. Above you, the old lighthouse stands on its headland." [pending]
 2 1:0027 if (equaln(v2,2)) -> false
 2 1:0030 return()
@@ -733,6 +776,135 @@ blank_capture() {
         not_ok "step $1: $out"
     fi
 }
+
+# map_check STEP MAP DUMP: a dump's planes against a hand-authored map
+map_check() {
+    if out=$(python3 -I "$top/scripts/check-dump" "$top/tests/expect/pics/$2.map" "$work/$3" 2>&1); then
+        ok
+    else
+        not_ok "step $1: $out"
+    fi
+}
+
+# map_capture STEP MAP CAPTURE: a capture of the picture in a map
+map_capture() {
+    if out=$(python3 -I "$top/scripts/check-captures" --map "$top/tests/expect/pics/$2.map" "$work/$3" 2>&1); then
+        ok
+    else
+        not_ok "step $1: $out"
+    fi
+}
+
+for s in "95 plines PL" "96 pfill PF" "97 ppens PP"; do
+    set -- $s
+    rc "$1" 0
+    expect "$1" < /dev/null
+    map_check "$1" "$2" "$3.DMP"
+done
+rc 98 0
+expect 98 < /dev/null
+map_capture 98 plines PLV.CAP
+map_check 98 plines PLV.DMP
+rc 99 0
+expect 99 < /dev/null
+map_capture 99 pfill PFV.CAP
+rc 100 0
+expect 100 < /dev/null
+map_capture 100 ppens PPV.CAP
+rc 101 2
+expect 101 <<'EOS'
+agi16: picture 0, offset 0x001C: the fill's span stack (1 entries) is full
+EOS
+rc 102 2
+expect 102 <<'EOS'
+logic 0: 6 bytes
+agi16: picture 0, offset 0x0007: no end (FF) within the resource
+EOS
+rc 103 2
+expect 103 <<'EOS'
+logic 0: 6 bytes
+agi16: picture 0, offset 0x0002: unknown command 0xFB
+EOS
+rc 104 2
+expect 104 <<'EOS'
+logic 0: 6 bytes
+agi16: picture 0, offset 0x0003: command 0xF0 has no argument
+EOS
+rc 105 2
+expect 105 <<'EOS'
+logic 0: 6 bytes
+agi16: picture 0, offset 0x0000: a command was expected, not 0x05
+EOS
+# incomplete coordinate groups: the command's offset and kind
+for s in "111 F4 0x0002" "112 F5 0x0002" "113 F7 0x0002"; do
+    set -- $s
+    rc "$1" 2
+    expect "$1" <<EOS
+logic 0: 6 bytes
+agi16: picture 0, offset $3: command 0x$2 has an incomplete first point
+EOS
+done
+for s in "114 F6" "115 F8" "116 FA"; do
+    set -- $s
+    rc "$1" 2
+    expect "$1" <<EOS
+logic 0: 6 bytes
+agi16: picture 0, offset 0x0002: command 0x$2 ends with an incomplete point
+EOS
+done
+rc 117 2
+expect 117 <<'EOS'
+logic 0: 6 bytes
+agi16: picture 0, offset 0x0004: command FA ends with an incomplete texture and point
+EOS
+# picture 0 (plines) drawn and shown, then picture 1 (pfill) drawn: the
+# buffer, and so the dump, holds pfill; the screen still shows plines
+# until show.pic, as in pshow
+rc 118 0
+expect 118 < /dev/null
+map_check 118 pfill NS.DMP
+map_capture 118 plines NS.CAP
+rc 119 0
+expect 119 < /dev/null
+map_check 119 pfill SH.DMP
+map_capture 119 pfill SH.CAP
+
+# fill_check STEP CASE DUMP: the fills of a FILL_CASES picture against
+# scripts/check-fill's own breadth-first search
+fill_check() {
+    if out=$(python3 -I "$top/scripts/check-fill" "$2" "$work/$3" 2>&1); then
+        ok
+    else
+        not_ok "step $1: $out"
+    fi
+}
+n=0
+for case in frooms fcomb fisland fsnake fscreen fapart; do
+    rc $((120 + n)) 0
+    expect $((120 + n)) < /dev/null
+    fill_check $((120 + n)) $case F$n.DMP
+    n=$((n + 1))
+done
+# the corridors that turn back (each of the span fill's two look-back
+# branches is needed here)
+rc 127 0
+expect 127 < /dev/null
+fill_check 127 fturn F7.DMP
+
+# the state game after 3 cycles: exactly its variables and flags (f5,
+# set for the first cycle, is clear again)
+rc 126 0
+expect 126 < /dev/null
+if out=$(python3 -I "$top/scripts/check-dump" --state 3 2=1,7=128,50=77,254=3,255=255 0,7,8,15,16,200,255 "$work/ST.DMP" 2>&1); then
+    ok
+else
+    not_ok "step 126: $out"
+fi
+
+# a Questive picture drawn and shown: no oracle yet (a person reviews
+# it, docs/ARCHITECTURE.md, "Oracles"); it runs, and the machine is
+# restored
+rc 106 0
 
 rc 16 0
 expect 16 < /dev/null
@@ -939,6 +1111,20 @@ EOS
 # with video on the 8086: the mode set is outside the measured interval
 rc 93 0
 timing_check 93 31 180 189
+rc 107 0
+expect 107 < /dev/null
+map_capture 107 pfill MPF.CAP
+rc 108 0
+expect 108 < /dev/null
+map_check 108 ppens MPP.DMP
+# measured, not gated (docs/MEMORY.md, "Speed"): the ticks of two
+# back-to-back cycles of world, the first drawing its picture, without
+# and with video
+rc 109 0
+rc 110 0
+note "world's picture on the 8086 at cycles=300:" \
+    "$(tr -d '\r' 2>/dev/null < O109.TXT | sed -n 's/^ticks: //p') ticks to draw," \
+    "$(tr -d '\r' 2>/dev/null < O110.TXT | sed -n 's/^ticks: //p') to draw and show (60 a second)"
 # the same at XT speed: the 8086 at cycles=300 takes a few ticks more
 rc 36 0
 timing_check 36 31 180 189

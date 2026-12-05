@@ -3,6 +3,7 @@
 
 usage: scripts/check-captures PREFIX
        scripts/check-captures --blank FILE
+       scripts/check-captures --map MAP FILE
 
 PREFIX is the path of the files /gfxtest:P wrote: PREFIX1.CAP to
 PREFIX3.CAP, and PREFIX.FNT (the ROM 8x8 font agi16 drew its text with,
@@ -19,11 +20,20 @@ leftmost pixel.
 --blank FILE checks a capture of a screen with nothing drawn on it: all
 four planes zero.
 
+--map MAP FILE checks a capture of a shown picture: the game area is the
+visual plane of the expected map MAP (tests/expect/pics/README.md), the
+rest of the screen black.
+
 Exits 0 if every capture matches, 1 with the first difference if not.
 This is a host-side test tool. It is not part of agi16.exe.
 """
 
+import os
 import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import picmap  # noqa: E402
 
 W, H = 160, 168             # the game area, in AGI pixels
 TOP = 8                     # its first screen line (src/gfx.h)
@@ -163,6 +173,14 @@ def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--blank":
         err = compare(sys.argv[2], [bytes(PLANE)] * 4)
         errors = [err] if err else []
+    elif len(sys.argv) == 4 and sys.argv[1] == "--map":
+        try:
+            vis, _ = picmap.read_map(sys.argv[2])
+        except (picmap.MapError, OSError) as e:
+            errors = [str(e)]
+        else:
+            err = compare(sys.argv[3], planes(screen_pixels(vis, [], b"")))
+            errors = [err] if err else []
     elif len(sys.argv) == 2:
         errors = gfxtest(sys.argv[1])
     else:

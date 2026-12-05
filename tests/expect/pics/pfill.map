@@ -1,0 +1,48 @@
+# PIC_FILL. The last fill, priority only with priority 7, fills every
+# red priority pixel connected to (50,50): all but the inside of the box
+# (priority 6) and of the diamond (priority 8). So start from 15 / 7.
+fill 15 7
+# the box, black, priority off
+h 10 10 30 0 -
+h 20 10 30 0 -
+v 10 10 20 0 -
+v 30 10 20 0 -
+# the diamond (60,55) (65,60) (60,65) (55,60): pixels with
+# |x-60| + |y-60| = 5
+px 60 55 0 -
+px 59 56 0 -
+px 61 56 0 -
+px 58 57 0 -
+px 62 57 0 -
+px 57 58 0 -
+px 63 58 0 -
+px 56 59 0 -
+px 64 59 0 -
+px 55 60 0 -
+px 65 60 0 -
+px 56 61 0 -
+px 64 61 0 -
+px 57 62 0 -
+px 63 62 0 -
+px 58 63 0 -
+px 62 63 0 -
+px 59 64 0 -
+px 61 64 0 -
+px 60 65 0 -
+# F0 0E F2 06 F8 (20,15): the box's inside, yellow, priority 6
+rect 11 11 29 19 14 6
+# F0 09 F2 08 F8 (60,60): the diamond's inside, |x-60| + |y-60| <= 4,
+# light blue, priority 8; a 4-connected fill does not pass between the
+# diagonal steps
+px 60 56 9 8
+h 57 59 61 9 8
+h 58 58 62 9 8
+h 59 57 63 9 8
+h 60 56 64 9 8
+h 61 57 63 9 8
+h 62 58 62 9 8
+h 63 59 61 9 8
+px 60 64 9 8
+# F0 0F F8: filling with white does nothing; F0 02 F8 (10,10): the box
+# edge is black, not white: nothing; F2 04 F8: filling with red does
+# nothing

@@ -22,6 +22,8 @@
 #include "logic.h"
 #include "timer.h"
 #include "gfx.h"
+#include "pic.h"
+#include "debug.h"
 #include "res.h"
 #include "video.h"
 
@@ -61,6 +63,7 @@ static void usage(FILE *fp)
         "  /fast          run cycles back to back, ignoring the game's delay\n"
         "  /stats         at the end, print the cycles run and the ticks passed\n"
         "  /capture:FILE  at the end, write a framebuffer capture to FILE\n"
+        "  /dump:FILE     at the end, write a logical dump to FILE\n"
         "  /errout        write diagnostics to standard output\n"
         "  /int24test[:HH]  test the critical-error handler with the INT 24h\n"
         "                 flags HH (hex; default 38), and exit\n"
@@ -71,6 +74,7 @@ static void usage(FILE *fp)
         "  /fault:write:N make the Nth file write meet a critical error\n"
         "  /fault:full:N  make the Nth file write find the disk full\n"
         "  /fault:close:N make the Nth close of a written file fail\n"
+        "  /fault:spans:N give the picture fill a stack of N spans\n"
         "  /fault:atexit  make registering the exit handler fail\n", fp);
 }
 
@@ -133,6 +137,8 @@ static void check_all(void)
             p = res_load(kind, num, &len);
             if (kind == RES_LOGIC)
                 logic_scan(num, p, len);
+            else if (kind == RES_PICTURE)
+                pic_scan(num, p, len);
             fputs(res_kind_name(kind), stdout);
             fputs(" ", stdout);
             put_uint(num, stdout);
@@ -220,6 +226,8 @@ int main(int argc, char **argv)
                 return EXIT_USAGE;
             }
             int24test = (int)n;
+        } else if (strnicmp(a, "/dump:", 6) == 0 && a[6] != '\0') {
+            debug_dump_path = a + 6;
         } else if (strnicmp(a, "/capture:", 9) == 0 && a[9] != '\0') {
             gfx_capture_path = a + 9;
         } else if (strnicmp(a, "/gfxtest:", 9) == 0 && a[9] != '\0' &&
@@ -238,6 +246,13 @@ int main(int argc, char **argv)
         } else if (strnicmp(a, "/fault:full:", 12) == 0) {
             if (!fault_count(a, 12, &dosio_fault_full))
                 return EXIT_USAGE;
+        } else if (strnicmp(a, "/fault:spans:", 13) == 0) {
+            if (!fault_count(a, 13, &pic_span_limit))
+                return EXIT_USAGE;
+            if (pic_span_limit > PIC_SPANS) {
+                bad_arg("bad fault count", a);
+                return EXIT_USAGE;
+            }
         } else if (strnicmp(a, "/fault:close:", 13) == 0) {
             if (!fault_count(a, 13, &dosio_fault_close))
                 return EXIT_USAGE;

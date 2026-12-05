@@ -16,6 +16,21 @@ docs/COVERAGE.md.
             branches taken and skipped, gotos forward and back, and
             tests skipped by short-circuiting (CONTROL), traced by
             /nogfx /trace
+    pace    logic 0 only sets v10 to 2: the timer's pacing at XT speed,
+            with nothing else to slow a cycle down
+    plines, pfill, ppens
+            a picture each (PIC_LINES, PIC_FILL, PIC_PENS), drawn and
+            shown by logic 0, for the hand-authored expected maps in
+            tests/expect/pics/
+    pnoshow, pshow
+            PIC_LINES drawn and shown, then PIC_FILL drawn, and in pshow
+            shown: the logical state against what is on the screen
+    frooms, fcomb, fisland, fsnake, fscreen, fturn, fapart
+            fills of regions bounded by straight lines only
+            (FILL_CASES), so that scripts/check-fill can predict them with
+            a pixel-by-pixel search of its own
+    state   logic 0 sets known variables and flags, across byte and bit
+            boundaries, for the dump's VARS and FLAG sections
 
 This is a host-side test tool. It is not part of agi16.exe.
 """
@@ -96,7 +111,175 @@ def IF(tests, body, orelse=None):
     return code + (orelse or b"")
 
 
+def load_pic(v):
+    return bytes([0x18, v])
+
+
+def draw_pic(v):
+    return bytes([0x19, v])
+
+
+SHOW_PIC = b"\x1a"
 RETURN = b"\x00"
+
+# Pictures (the AGI Specs, chapter 7). The expected visual and priority
+# planes of each are worked out by hand in tests/expect/pics/NAME.map.
+
+PIC_LINES = bytes([
+    0xF0, 0x01, 0xF2, 0x03,             # visual blue, priority 3
+    0xF6, 10, 10, 20, 10, 20, 15, 26, 18,   # flat, upright, sloped
+    0xF7, 40, 20, 0x22, 0xCC,           # relative: +2 +2, then -4 -4
+    0xF4, 60, 30, 35, 66, 32,           # y corner
+    0xF5, 80, 30, 84, 33,               # x corner
+    0xF1, 0xF3, 0xF6, 5, 5, 7, 5,       # both off: nothing drawn
+    0xF2, 0x05, 0xF6, 100, 100, 103, 100,   # priority 5 only
+    0xF0, 0x02, 0xF6, 150, 160, 200, 200,   # clamped to (159, 167)
+    0xFF,
+])
+
+PIC_FILL = bytes([
+    0xF0, 0x00,                         # black, priority off
+    0xF6, 10, 10, 30, 10, 30, 20, 10, 20, 10, 10,   # a box
+    0xF6, 60, 55, 65, 60, 60, 65, 55, 60, 60, 55,   # a diamond of 45-degree
+                                                     # lines
+    0xF0, 0x0E, 0xF2, 0x06, 0xF8, 20, 15,   # both on: fill the box
+    0xF0, 0x09, 0xF2, 0x08, 0xF8, 60, 60,   # fill the diamond: no leak
+    0xF0, 0x0F, 0xF8, 50, 50,           # filling with white: nothing
+    0xF0, 0x02, 0xF8, 10, 10,           # on the box's edge: nothing
+    0xF1, 0xF2, 0x07, 0xF8, 50, 50,     # priority only: through red
+    0xF2, 0x04, 0xF8, 5, 5,             # with red itself: nothing
+    0xFF,
+])
+
+PIC_PENS = bytes([
+    0xF0, 0x0C, 0xF2, 0x08,
+    0xF9, 0x00, 0xFA, 5, 5,             # solid circle 0: a pixel
+    0xF9, 0x12, 0xFA, 20, 20,           # solid rectangle 2
+    0xF9, 0x02, 0xFA, 40, 40,           # solid circle 2
+    0xF9, 0x13, 0xFA, 0, 0,             # rectangle 3, kept inside
+    0xF9, 0x11, 0xFA, 159, 167,         # rectangle 1, kept inside
+    0xF9, 0x23, 0xFA, 0x10, 80, 80,     # splatter circle 3, texture 10h
+    0xFF,
+])
+
+# Fills of regions bounded only by horizontal and vertical lines, whose
+# pixels need no line algorithm to predict: scripts/check-fill draws the
+# lines itself and fills by a pixel-by-pixel breadth-first search, and
+# compares agi16's dump. Each case is a list of operations:
+#   ("vis", c) F0 c     ("visoff",) F1     ("pri", c) F2 c    ("prioff",) F3
+#   ("line", x0, y0, x1, y1)   F6, one straight line
+#   ("fill", x, y)             F8
+FILL_CASES = {
+    # a room with a gap in its top wall and walls inside: the fill comes
+    # in through the gap and spreads both ways
+    "frooms": [("vis", 0)]
+    + [("line",) + s for s in [(30, 30, 57, 30), (63, 30, 90, 30),
+                               (90, 30, 90, 90), (90, 90, 30, 90),
+                               (30, 90, 30, 30), (60, 50, 60, 90),
+                               (40, 60, 80, 60)]]
+    + [("vis", 14), ("fill", 5, 5)],
+    # a corridor with teeth above and below, both screens on
+    "fcomb": [("vis", 0)]
+    + [("line",) + s for s in [(10, 20, 150, 20), (10, 90, 150, 90),
+                               (10, 20, 10, 90), (150, 20, 150, 90)]]
+    + [("line", x, 20, x, 45) for x in range(20, 150, 10)]
+    + [("line", x, 90, x, 65) for x in range(25, 150, 10)]
+    + [("vis", 10), ("pri", 5), ("fill", 15, 55)],
+    # islands in a box, one a single pixel: their insides stay white
+    "fisland": [("vis", 0)]
+    + [("line",) + s for s in [(10, 10, 150, 10), (150, 10, 150, 150),
+                               (150, 150, 10, 150), (10, 150, 10, 10)]]
+    + [("line",) + s for s in [(30, 30, 40, 30), (40, 30, 40, 40),
+                               (40, 40, 30, 40), (30, 40, 30, 30),
+                               (60, 20, 100, 20), (100, 20, 100, 25),
+                               (100, 25, 60, 25), (60, 25, 60, 20),
+                               (20, 100, 25, 100), (25, 100, 25, 140),
+                               (25, 140, 20, 140), (20, 140, 20, 100),
+                               (80, 80, 80, 80)]]
+    + [("vis", 11), ("fill", 12, 12)],
+    # a winding corridor: each wall leaves a gap at alternate ends
+    "fsnake": [("vis", 0)]
+    + [("line",) + s for s in [(10, 10, 150, 10), (150, 10, 150, 150),
+                               (150, 150, 10, 150), (10, 150, 10, 10)]]
+    + [("line", 10, y, 145, y) if k % 2 else ("line", 15, y, 150, y)
+       for k, y in ((k, 10 + 10 * k) for k in range(1, 14))]
+    + [("vis", 12), ("pri", 3), ("fill", 12, 12)],
+    # walls to the screen's edges, in both screens; fills reaching the
+    # edges, one priority only
+    "fscreen": [("vis", 0), ("pri", 2), ("line", 80, 0, 80, 167),
+                ("line", 0, 84, 159, 84), ("prioff",),
+                ("vis", 9), ("fill", 0, 0),
+                ("pri", 7), ("fill", 159, 0),
+                ("visoff",), ("pri", 6), ("fill", 159, 167)],
+    # corridors that turn back: a U entered at the top of its right arm,
+    # where the search, going down, must look back up into the left arm
+    # once the bottom reaches past the right one; and an upside-down U
+    # entered at the bottom of its left arm, looking back down into the
+    # right arm. These are the only ways into those arms.
+    "fturn": [("vis", 0)]
+    + [("line",) + s for s in [(10, 10, 50, 10), (50, 10, 50, 50),
+                               (50, 50, 10, 50), (10, 50, 10, 10),
+                               (20, 10, 20, 40), (20, 40, 40, 40),
+                               (40, 40, 40, 10),
+                               (70, 10, 110, 10), (110, 10, 110, 50),
+                               (110, 50, 70, 50), (70, 50, 70, 10),
+                               (80, 50, 80, 20), (80, 20, 100, 20),
+                               (100, 20, 100, 50)]]
+    + [("vis", 12), ("fill", 45, 15), ("fill", 75, 45)],
+    # two boxes apart: filling one leaves the other
+    "fapart": [("vis", 0)]
+    + [("line",) + s for s in [(10, 10, 40, 10), (40, 10, 40, 40),
+                               (40, 40, 10, 40), (10, 40, 10, 10),
+                               (60, 10, 90, 10), (90, 10, 90, 40),
+                               (90, 40, 60, 40), (60, 40, 60, 10)]]
+    + [("vis", 13), ("pri", 5), ("fill", 20, 20)],
+}
+
+
+def fill_picture(ops):
+    out = bytearray()
+    for op in ops:
+        if op[0] == "vis":
+            out += bytes([0xF0, op[1]])
+        elif op[0] == "visoff":
+            out += b"\xf1"
+        elif op[0] == "pri":
+            out += bytes([0xF2, op[1]])
+        elif op[0] == "prioff":
+            out += b"\xf3"
+        elif op[0] == "line":
+            x0, y0, x1, y1 = op[1:]
+            if x0 != x1 and y0 != y1:
+                die("FILL_CASES lines must be straight")
+            out += bytes([0xF6, x0, y0, x1, y1])
+        elif op[0] == "fill":
+            out += bytes([0xF8, op[1], op[2]])
+        else:
+            die("unknown FILL_CASES operation %r" % (op,))
+    return bytes(out) + b"\xff"
+
+
+# Logic 0 of the picture games: draw picture 0 and show it
+SHOW_PICTURE_0 = (assignn(30, 0) + load_pic(30) + draw_pic(30) + SHOW_PIC
+                  + RETURN)
+
+# pnoshow and pshow: picture 0 drawn and shown, then picture 1 drawn
+DRAW_1 = assignn(31, 1) + load_pic(31) + draw_pic(31)
+NO_SHOW = assignn(30, 0) + load_pic(30) + draw_pic(30) + SHOW_PIC + DRAW_1
+NOSHOW_LOGIC = NO_SHOW + RETURN
+SHOW_LOGIC = NO_SHOW + SHOW_PIC + RETURN
+
+
+def set_flag(f):
+    return bytes([0x0C, f])
+
+
+# state: variables at both ends and in between, and flags on both sides
+# of byte boundaries (f7/f8, f15/f16) and the last
+STATE_VARS = {2: 1, 7: 128, 50: 77, 254: 3, 255: 255}
+STATE_FLAGS = [0, 7, 8, 15, 16, 200, 255]
+STATE_LOGIC = (b"".join(assignn(v, n) for v, n in STATE_VARS.items())
+               + b"".join(set_flag(f) for f in STATE_FLAGS) + RETURN)
 
 # Each branch sets its own variable, so the trace shows which ran. Cycle 1
 # has f5 set (the start of the game) and v0 = 0.
@@ -158,23 +341,24 @@ def words_tok(words):
     return b"".join(o.to_bytes(2, "big") for o in index) + bytes(body) + b"\x00"
 
 
-def game(path, logics, words):
-    """Writes a game with the given logic resources (in VOL.0), no
-    pictures, views or sounds, one inventory item, and WORDS.TOK."""
+def game(path, logics, words, pictures=()):
+    """Writes a game with the given logic and picture resources (in
+    VOL.0), no views or sounds, one inventory item, and WORDS.TOK."""
     if os.path.exists(path):
         shutil.rmtree(path)
     os.makedirs(path)
     vol = bytearray()
-    logdir = bytearray()
-    for res in logics:
-        if len(res) > 65530:
-            die("a resource of %d bytes" % len(res))
-        off = len(vol)
-        logdir += bytes([off >> 16, (off >> 8) & 0xFF, off & 0xFF])
-        vol += b"\x12\x34\x00" + len(res).to_bytes(2, "little") + res
+    dirs = {"LOGDIR": bytearray(), "PICDIR": bytearray()}
+    for name, resources in (("LOGDIR", logics), ("PICDIR", pictures)):
+        for res in resources:
+            if len(res) > 65530:
+                die("a resource of %d bytes" % len(res))
+            off = len(vol)
+            dirs[name] += bytes([off >> 16, (off >> 8) & 0xFF, off & 0xFF])
+            vol += b"\x12\x34\x00" + len(res).to_bytes(2, "little") + res
     files = {
-        "LOGDIR": bytes(logdir),
-        "PICDIR": b"",
+        "LOGDIR": bytes(dirs["LOGDIR"]),
+        "PICDIR": bytes(dirs["PICDIR"]),
         "VIEWDIR": b"",
         "SNDDIR": b"",
         "VOL.0": bytes(vol),
@@ -196,6 +380,20 @@ def main():
     # 65,525 returns and the message section: 65,530 bytes
     game(os.path.join(out, "big"), [logic(ret * 65525)], words_tok([]))
     game(os.path.join(out, "control"), [logic(CONTROL)], words_tok([]))
+    game(os.path.join(out, "pace"), [logic(assignn(10, 2) + RETURN)],
+         words_tok([]))
+    game(os.path.join(out, "pnoshow"), [logic(NOSHOW_LOGIC)], words_tok([]),
+         [PIC_LINES, PIC_FILL])
+    game(os.path.join(out, "pshow"), [logic(SHOW_LOGIC)], words_tok([]),
+         [PIC_LINES, PIC_FILL])
+    for name, ops in FILL_CASES.items():
+        game(os.path.join(out, name), [logic(SHOW_PICTURE_0)],
+             words_tok([]), [fill_picture(ops)])
+    game(os.path.join(out, "state"), [logic(STATE_LOGIC)], words_tok([]))
+    for name, pic in (("plines", PIC_LINES), ("pfill", PIC_FILL),
+                      ("ppens", PIC_PENS)):
+        game(os.path.join(out, name), [logic(SHOW_PICTURE_0)],
+             words_tok([]), [pic])
 
 
 if __name__ == "__main__":

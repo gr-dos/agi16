@@ -35,10 +35,17 @@ const char *gfx_capture_path;
 static int saved_mode;
 static const unsigned char __far *font_lo, __far *font_hi;
 
+unsigned gfx_row[GFX_H];
+
 /* Two AGI pixels' colours (a in the high nibble, b in the low) to the
-   4 screen pixels they become, a nibble for each plane: plane p's nibble
-   in bits 4p-4p+3, the leftmost pixel in its bit 3. */
-static unsigned pair_planes[256];
+   4 screen pixels they become in plane p: plane_lo[p] has them in the
+   low nibble, the leftmost pixel in bit 3, and plane_hi[p] in the high
+   nibble, so that a plane's byte is one OR of the two (no shifts, which
+   cost the 8086 4 cycles a bit). */
+static unsigned char plane_hi[4][256], plane_lo[4][256];
+
+/* A row's pair indices, worked out once for all four planes */
+static unsigned char pairs[GFX_W / 2];
 
 static struct rect {
     unsigned char x0, y0, x1, y1;       /* x1 and y1 exclusive */
@@ -51,7 +58,7 @@ static void build_table(void)
     unsigned i, p;
 
     for (i = 0; i < 256; i++) {
-        unsigned a = i >> 4, b = i & 15, w = 0;
+        unsigned a = i >> 4, b = i & 15;
 
         for (p = 0; p < 4; p++) {
             unsigned nib = 0;
@@ -60,9 +67,9 @@ static void build_table(void)
                 nib |= 0xC;
             if (b >> p & 1)
                 nib |= 0x3;
-            w |= nib << (4 * p);
+            plane_lo[p][i] = (unsigned char)nib;
+            plane_hi[p][i] = (unsigned char)(nib << 4);
         }
-        pair_planes[i] = w;
     }
 }
 
@@ -71,12 +78,7 @@ void gfx_install(void)
     if (machine_changed & MC_VIDEO)
         return;
     machine_guard();                    /* before anything changes */
-    /* Allocated before the mode changes, so that running out of memory
-       is reported in text mode with nothing to undo but the timer. */
-    if (gfx_buf == NULL) {
-        gfx_buf = res_alloc(GFX_H * GFX_W, "the screen buffer", -1);
-        memset(gfx_buf, 0, GFX_H * GFX_W);
-    }
+    gfx_alloc();
     build_table();
     saved_mode = vid_get_mode();
     machine_changed |= MC_VIDEO;
@@ -85,6 +87,18 @@ void gfx_install(void)
     font_hi = vid_font(4);
     nrects = 0;
     all_dirty = 0;
+}
+
+void gfx_alloc(void)
+{
+    unsigned y;
+
+    for (y = 0; y < GFX_H; y++)
+        gfx_row[y] = y * GFX_W;
+    if (gfx_buf == NULL) {
+        gfx_buf = res_alloc(GFX_H * GFX_W, "the screen buffer", -1);
+        memset(gfx_buf, 0, GFX_H * GFX_W);
+    }
 }
 
 void gfx_restore(void)
@@ -136,23 +150,21 @@ void gfx_dirty(unsigned x, unsigned y, unsigned w, unsigned h)
    time. */
 static void blit(unsigned x0, unsigned y0, unsigned x1, unsigned y1)
 {
-    unsigned p, y, x;
+    unsigned n = (x1 - x0) / 2, p, y, i;
 
-    for (p = 0; p < 4; p++) {
-        unsigned shift = 4 * p;
+    for (y = y0; y < y1; y++) {
+        const unsigned char __far *s = gfx_buf + gfx_row[y] + x0;
+        unsigned off = (GFX_TOP + y) * LINE_BYTES + x0 / 4;
 
-        vid_outw(SEQ, (0x100u << p) | 2);
-        for (y = y0; y < y1; y++) {
-            const unsigned char __far *s = gfx_buf + y * GFX_W + x0;
-            unsigned char __far *d = VMEM((GFX_TOP + y) * LINE_BYTES + x0 / 4);
+        for (i = 0; i < n; i++, s += 2)
+            pairs[i] = (unsigned char)((s[0] << 4 & 0xF0) | (s[1] & 0x0F));
+        for (p = 0; p < 4; p++) {
+            const unsigned char *hi = plane_hi[p], *lo = plane_lo[p];
+            unsigned char __far *d = VMEM(off);
 
-            for (x = x0; x < x1; x += 4, s += 4) {
-                unsigned hi = pair_planes[(s[0] << 4 & 0xF0) | (s[1] & 0x0F)];
-                unsigned lo = pair_planes[(s[2] << 4 & 0xF0) | (s[3] & 0x0F)];
-
-                *d++ = (unsigned char)((hi >> shift & 15) << 4 |
-                                       (lo >> shift & 15));
-            }
+            vid_outw(SEQ, (0x100u << p) | 2);
+            for (i = 0; i < n; i += 2)
+                *d++ = (unsigned char)(hi[pairs[i]] | lo[pairs[i + 1]]);
         }
     }
     vid_outw(SEQ, 0x0F02);              /* all planes, as the BIOS sets */
@@ -162,6 +174,11 @@ void gfx_flush(void)
 {
     unsigned i;
 
+    if (!(machine_changed & MC_VIDEO)) {        /* /nogfx */
+        nrects = 0;
+        all_dirty = 0;
+        return;
+    }
     if (all_dirty)
         blit(0, 0, GFX_W, GFX_H);
     else

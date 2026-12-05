@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Compare the planes of an agi16 logical dump with an expected map.
+
+usage: scripts/check-dump MAP DUMP
+       scripts/check-dump --state CYCLE VARS FLAGS DUMP
+
+MAP is a hand-authored expected map (tests/expect/pics/README.md), DUMP
+a file written by agi16's /dump. Exits 0 if both planes match, 1 with
+up to 10 differences (plane, x, y, found, expected) if not.
+
+--state checks the dump's cycle, variables and flags: VARS is a list
+like 2=1,7=128 (every other variable must be 0) and FLAGS a list like
+0,7,8 (every other flag must be clear); "-" for none.
+
+Either way, the dump must be complete: each required section once, with
+its length (scripts/picmap.py).
+
+This is a host-side test tool. It is not part of agi16.exe.
+"""
+
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import picmap  # noqa: E402
+
+
+def state(cycle, vars_, flags, path):
+    try:
+        got_cycle, got_vars, got_flags = picmap.dump_state(path)
+    except (picmap.MapError, OSError) as e:
+        return [str(e)]
+    want_vars = [0] * 256
+    for item in ([] if vars_ == "-" else vars_.split(",")):
+        v, n = item.split("=")
+        want_vars[int(v)] = int(n)
+    want_flags = set() if flags == "-" else {int(f) for f in flags.split(",")}
+    errors = []
+    if got_cycle != int(cycle):
+        errors.append("cycle %d, expected %s" % (got_cycle, cycle))
+    for v in range(256):
+        if got_vars[v] != want_vars[v]:
+            errors.append("v%d: %d, expected %d" % (v, got_vars[v], want_vars[v]))
+    for f in sorted(got_flags ^ want_flags):
+        errors.append("f%d: %s, expected %s" % (f, "set" if f in got_flags
+                      else "clear", "set" if f in want_flags else "clear"))
+    return errors
+
+
+def main():
+    if len(sys.argv) == 6 and sys.argv[1] == "--state":
+        errors = state(*sys.argv[2:])
+        for e in errors[:10]:
+            print(e)
+        sys.exit(1 if errors else 0)
+    if len(sys.argv) != 3:
+        sys.stderr.write(__doc__)
+        sys.exit(2)
+    try:
+        want = picmap.read_map(sys.argv[1])
+        got = picmap.dump_planes(sys.argv[2])
+    except (picmap.MapError, OSError) as e:
+        print(e)
+        sys.exit(1)
+    diffs = []
+    for name, g, w in zip(("visual", "priority"), got, want):
+        for y in range(picmap.H):
+            for x in range(picmap.W):
+                if g[y][x] != w[y][x]:
+                    diffs.append("%s (%d,%d): %d, expected %d"
+                                 % (name, x, y, g[y][x], w[y][x]))
+    for d in diffs[:10]:
+        print(d)
+    if len(diffs) > 10:
+        print("... %d differences in all" % len(diffs))
+    sys.exit(1 if diffs else 0)
+
+
+main()
