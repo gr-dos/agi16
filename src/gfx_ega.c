@@ -70,6 +70,7 @@ void gfx_install(void)
 {
     if (machine_changed & MC_VIDEO)
         return;
+    machine_guard();                    /* before anything changes */
     /* Allocated before the mode changes, so that running out of memory
        is reported in text mode with nothing to undo but the timer. */
     if (gfx_buf == NULL) {
@@ -203,21 +204,37 @@ static const unsigned char cap_header[16] = {
     1, 0, 0x40, 0x01, 0xC8, 0x00, MODE_EGA, 4
 };
 
+/* Writes n bytes from adapter memory (video memory, or the ROM font)
+   through a buffer in conventional memory: DOS may hand a whole-sector
+   write's buffer to the disk controller's DMA, which cannot be relied on
+   to read the EGA's planes or an adapter's ROM. */
+static void write_staged(int h, const unsigned char __far *src, unsigned n,
+                         const char *path)
+{
+    static unsigned char chunk[400];
+
+    while (n > 0) {
+        unsigned k = n < sizeof chunk ? n : sizeof chunk;
+
+        _fmemcpy(chunk, src, k);
+        dosio_write(h, chunk, k, path);
+        src += k;
+        n -= k;
+    }
+}
+
 void gfx_capture(const char *path)
 {
-    /* Copied out of video memory first: DOS may hand a whole-sector
-       write's buffer to the disk controller's DMA, which cannot read
-       the EGA's planes. */
-    static unsigned char chunk[400];
     int h = dosio_create(path);
     unsigned p, off;
 
     dosio_write(h, cap_header, sizeof cap_header, path);
     for (p = 0; p < 4; p++) {
-        for (off = 0; off < PLANE_BYTES; off += sizeof chunk) {
+        for (off = 0; off < PLANE_BYTES; off += 400) {
+            /* read plane p, chosen again for each piece in case anything
+               used the Graphics Controller while DOS was writing */
             vid_outw(GC, (p << 8) | 4);
-            _fmemcpy(chunk, VMEM(off), sizeof chunk);
-            dosio_write(h, chunk, sizeof chunk, path);
+            write_staged(h, VMEM(off), 400, path);
         }
     }
     vid_outw(GC, 0x0004);               /* read plane 0, as the BIOS sets */
@@ -294,8 +311,8 @@ void gfx_test(const char *prefix)
     /* the ROM font the text used, for the expansion on the host */
     name(path, prefix, ".FNT");
     h = dosio_create(path);
-    dosio_write(h, font_lo, 1024, path);
-    dosio_write(h, font_hi, 1024, path);
+    write_staged(h, font_lo, 1024, path);
+    write_staged(h, font_hi, 1024, path);
     dosio_close(h, path);
     machine_restore();
     exit(EXIT_OK);

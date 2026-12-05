@@ -200,7 +200,7 @@ agi16 has test-only switches that produce explicit, documented outputs.
 | `/dump:FILE` | the logical dump file. Written at exit, and at each `dump` line of the key script |
 | `/capture:FILE` | the framebuffer capture file. Written at each `capture` line (when `/keys` arrives), and at the end of the run (`quit` or `/cycles`), after the last blit and before the mode is restored |
 | `/fast` | ignore `v10` and run cycles back to back; the sound and timer still run |
-| `/stats` | at the end of a run, after the machine is restored, print the cycles run, the timer ticks and the BIOS ticks that passed, so the tests can check the 60 Hz rate and the BIOS chaining |
+| `/stats` | at the end of a run, after the machine is restored, print the cycles run (counted from after the start-up: the timer, and the mode set; each end of the interval is one interrupts-off snapshot of both clocks), the timer ticks and the BIOS ticks that passed, so the tests can check the 60 Hz rate and the BIOS chaining |
 | `/nogfx` | run without setting a video mode (core-only tests). Without it, agi16 needs an EGA and runs the same loop in mode 0Dh. So far that is the logic interpreter, the timer and the display: logic 0 once per cycle, each cycle `v10` twentieths of a second after the last, `quit` at once with no prompt. Until their modules are written, the milestone 1 commands for pictures, objects, text, input and sound are traced as `[pending]` and otherwise skipped, with or without video |
 | `/trace` | print each logic command as it runs (below) |
 | `/check` | load every resource in the directory files, with all the load-time checks, list each with its length, then the `OBJECT` and `WORDS.TOK` counts and the peak heap use, and exit. It sets no video mode, so it needs no EGA |
@@ -209,7 +209,10 @@ agi16 has test-only switches that produce explicit, documented outputs.
 | `/timertest` | install the timer twice and remove it twice, reporting the vector and the recorded bits at each step (HARDWARE.md, "Timer interrupt contract") |
 | `/fault:read:N` | make the Nth DOS read behave as after an ignored critical error: reported success, garbage data, and the error record set |
 | `/gfxtest:P` | needs an EGA: draw three test screens through the packed buffer, the dirty rectangles and the text routine, write their captures to `P1.CAP`-`P3.CAP` and the ROM font to `P.FNT` (P is at most 6 characters), restore the mode and exit. `scripts/check-captures` checks them (below) |
-| `/fault:atexit` | make registering the exit handler fail, which must exit with status 3 before the timer is installed |
+| `/fault:write:N` | make the Nth DOS write behave as after an ignored critical error: reported success, and the error record set |
+| `/fault:full:N` | make the Nth DOS write write only half its bytes, as when the disk fills |
+| `/fault:close:N` | make the Nth close of a file agi16 created fail with DOS error 6 |
+| `/fault:atexit` | make registering the exit handler (`machine_guard()`) fail, which must exit with status 3 before the timer or the display changes anything |
 
 ### The logic trace
 
@@ -272,16 +275,28 @@ The file is a 16-byte header, then planes 0 to 3, 8,000 bytes each, as
 video memory holds them (40 bytes a line, bit 7 the leftmost pixel).
 The header is `AGI16CAP`, then little-endian: the format (1, 16 bits),
 the width (320, 16 bits), the height (200, 16 bits), the BIOS mode (0Dh,
-8 bits) and the number of planes (4, 8 bits). Video memory is copied
-through a 400-byte buffer in conventional memory, not handed to DOS
-directly, because DOS may give a whole-sector write's buffer to the disk
-controller's DMA, which cannot read the EGA's planes.
+8 bits) and the number of planes (4, 8 bits). Video memory, and the
+ROM font `/gfxtest` saves, are copied through a 400-byte buffer in
+conventional memory, not handed to DOS directly, because DOS may give a
+whole-sector write's buffer to the disk controller's DMA, which cannot
+be relied on to read the EGA's planes or an adapter ROM. The read plane
+is selected again for each 400-byte piece.
+
+A capture that cannot be written is a data error (status 2) with the
+machine restored: the file cannot be created, a write meets a critical
+error, the disk fills, or the close fails. The tests inject the last
+three (`/fault:write:N`, `/fault:full:N`, `/fault:close:N`) at the end
+of a run in mode 0Dh, and the first with a directory that does not
+exist. The same `dosio_write` will serve save games.
 
 **Checking the display without an oracle yet.** `/gfxtest:P` draws three
 screens, and `scripts/check-captures` builds each from the same
-description (the fill patterns, the rectangles, the text, and the font
-agi16 used, read from `P.FNT`), expands the pixels into planes itself,
-and compares. It shares no code with the blitter. The screens cover:
+description (the fill patterns, the text, the font agi16 used, read
+from `P.FNT`, and the rectangles agi16 must have redrawn, worked out by
+hand and written out in the script rather than computed by repeating the
+widening and merging rule), expands the pixels into planes itself, and
+compares. It shares no code with the blitter. Breaking the widening or
+the merging in agi16 makes it fail. The screens cover:
 pixels doubled, colour n as EGA colour n, the high nibble ignored;
 rectangles widened to 4 AGI pixels, overlapping ones merged, one clipped
 at the corner, a single pixel, a full-width line; 8 separate rectangles

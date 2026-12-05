@@ -26,6 +26,15 @@ extern unsigned machine_changed;
 #define MC_PIT    0x0002        /* PIT channel 0's rate (timer.c) */
 #define MC_VIDEO  0x0004        /* the video mode (gfx_ega.c) */
 
+/* Registers machine_restore() with atexit, once. Every module calls it
+   before it first changes the machine, so that the safeguard is there
+   whichever module comes first. If it cannot be registered, agi16 exits
+   with status 3, having changed nothing. */
+void machine_guard(void);
+
+/* /fault:atexit: make machine_guard's registration fail. */
+extern int machine_fault_atexit;
+
 /* Undoes everything in machine_changed. Safe to call more than once. It
    makes no DOS call, because the INT 24h handler calls it before letting
    DOS abort agi16 (docs/HARDWARE.md, "Critical errors"); BIOS calls are

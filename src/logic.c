@@ -57,7 +57,7 @@ int logic_trace;
 int logic_fast;
 int logic_stats;
 
-static unsigned long bios_start;
+static unsigned long ticks_start, bios_start;
 
 /* Loaded resources. A logic's bytecode starts 2 bytes in. */
 struct loaded {
@@ -568,8 +568,13 @@ static int with_video;
    restored, /stats, and status 0. */
 static void finish(void)
 {
-    unsigned long ticks = timer_ticks();
-    unsigned long bios = timer_bios_ticks() - bios_start;
+    unsigned long ticks, bios;
+
+    /* The interval /stats reports: from after the start-up (the timer
+       and the mode set) to here, on both clocks, each end one snapshot */
+    timer_snapshot(&ticks, &bios);
+    ticks -= ticks_start;
+    bios -= bios_start;
 
     if (with_video) {
         gfx_flush();
@@ -705,8 +710,8 @@ void logic_run(unsigned long max_cycles, int video)
     with_video = video;
     if (video)
         gfx_install();
-    bios_start = timer_bios_ticks();
-    last = timer_ticks();
+    timer_snapshot(&ticks_start, &bios_start);
+    last = ticks_start;
     for (cycle = 1; max_cycles == 0 || cycle <= max_cycles; cycle++) {
         /* The main loop, step 1 (ARCHITECTURE.md): wait until v10
            twentieths of a second have passed since the last cycle

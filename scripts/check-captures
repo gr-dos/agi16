@@ -8,7 +8,8 @@ PREFIX is the path of the files /gfxtest:P wrote: PREFIX1.CAP to
 PREFIX3.CAP, and PREFIX.FNT (the ROM 8x8 font agi16 drew its text with,
 characters 00h-FFh, 8 bytes each). This script builds what each screen
 must be, pixel by pixel, from the test's description (src/gfx_ega.c,
-gfx_test: the same patterns, rectangles and text), then expands the
+gfx_test: the same patterns and text, and the rectangles it must have
+redrawn, worked out by hand below), then expands the
 pixels into mode 0Dh's four planes itself, and compares them with the
 captures (docs/ARCHITECTURE.md, "Framebuffer captures"). It shares no
 code with agi16's blitter: AGI pixels are doubled, colour n is EGA
@@ -27,7 +28,7 @@ import sys
 W, H = 160, 168             # the game area, in AGI pixels
 TOP = 8                     # its first screen line (src/gfx.h)
 SW, SH = 320, 200
-RECTS = 8
+RECTS = 8                   # src/gfx.h, GFX_RECTS
 HEADER = b"AGI16CAP" + bytes([1, 0, 0x40, 0x01, 0xC8, 0x00, 0x0D, 4])
 PLANE = 8000
 
@@ -40,43 +41,34 @@ def pattern_b(x, y):
     return ((x ^ y) & 15) | 0xF0
 
 
-class Dirty:
-    """The dirty rectangle rule of src/gfx.h (gfx_dirty)."""
+def redraw(screen, buf, rects):
+    """Copy the buffer's visual nibbles into the game area screen, in the
+    rectangles (x0, y0, x1, y1), x1 and y1 exclusive."""
+    for x0, y0, x1, y1 in rects:
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                screen[y][x] = buf[y][x] & 15
 
-    def __init__(self):
-        self.rects = []
-        self.all = False
 
-    def add(self, x, y, w, h):
-        if w == 0 or h == 0 or x >= W or y >= H or self.all:
-            return
-        r = [x & ~3, y, (min(x + w, W) + 3) & ~3, min(y + h, H)]
-        i = 0
-        while i < len(self.rects):
-            o = self.rects[i]
-            if r[0] < o[2] and o[0] < r[2] and r[1] < o[3] and o[1] < r[3]:
-                r = [min(r[0], o[0]), min(r[1], o[1]),
-                     max(r[2], o[2]), max(r[3], o[3])]
-                self.rects[i] = self.rects[-1]
-                self.rects.pop()
-                i = 0
-            else:
-                i += 1
-        if len(self.rects) == RECTS:
-            self.all = True
-            self.rects = []
-        else:
-            self.rects.append(r)
+ALL = [(0, 0, W, H)]
 
-    def flush(self, screen, buf):
-        """Copy the buffer's visual nibbles into the game area screen."""
-        rects = [[0, 0, W, H]] if self.all else self.rects
-        for x0, y0, x1, y1 in rects:
-            for y in range(y0, y1):
-                for x in range(x0, x1):
-                    screen[y][x] = buf[y][x] & 15
-        self.rects = []
-        self.all = False
+# What agi16 must have redrawn on each screen, worked out by hand from
+# the rule in src/gfx.h (x widened to multiples of 4, overlapping
+# rectangles merged, more than RECTS: everything), not computed by
+# repeating it, so that a mistake in the rule as coded cannot hide here.
+# Screen 1 marks (x, y, w, h):
+#   (5, 7, 3, 10)      x 4-8,   y 7-17
+#   (6, 12, 20, 2)     x 4-28,  y 12-14: overlaps the first; merged into
+#                      their bounding box, x 4-28, y 7-17
+#   (157, 160, 10, 20) clipped and widened: x 156-160, y 160-168
+#   (81, 100, 1, 1)    x 80-84, y 100-101
+#   (0, 140, 160, 1)   x 0-160, y 140-141
+SCREEN1 = [(4, 7, 28, 17), (156, 160, 160, 168), (80, 100, 84, 101),
+           (0, 140, 160, 141)]
+# Screen 2: (16i + 1, 16i, 2, 3) for i 0-7, each widened to x 16i-16i+4
+SCREEN2 = [(16 * i, 16 * i, 16 * i + 4, 16 * i + 3) for i in range(8)]
+# Screen 3: the same nine times: the ninth makes it everything
+SCREEN3 = ALL
 
 
 def fill(pat):
@@ -147,29 +139,17 @@ def gfxtest(prefix):
     texts = [(0, 0, b"AGI16 status line 0123456789", 15, 4),
              (36, 24, b"Hi\x80\xffclipped", 14, 0)]
     game = [[0] * W for _ in range(H)]
-    d = Dirty()
     errors = []
 
-    # 1: A everywhere, then B in five rectangles
-    buf = fill(pattern_a)
-    d.all = True
-    d.flush(game, buf)
-    buf = fill(pattern_b)
-    for r in [(5, 7, 3, 10), (6, 12, 20, 2), (157, 160, 10, 20),
-              (81, 100, 1, 1), (0, 140, 160, 1)]:
-        d.add(*r)
-    d.flush(game, buf)
+    # 1: A everywhere, then B in the buffer, part of it redrawn
+    redraw(game, fill(pattern_a), ALL)
+    redraw(game, fill(pattern_b), SCREEN1)
     shots = [screen_pixels(game, texts, font)]
-    # 2: A in 8 separate rectangles
-    buf = fill(pattern_a)
-    for i in range(8):
-        d.add(i * 16 + 1, i * 16, 2, 3)
-    d.flush(game, buf)
+    # 2: A in the buffer, 8 separate rectangles redrawn
+    redraw(game, fill(pattern_a), SCREEN2)
     shots.append(screen_pixels(game, texts, font))
-    # 3: a ninth: all of it
-    for i in range(9):
-        d.add(i * 16 + 1, i * 16, 2, 3)
-    d.flush(game, buf)
+    # 3: all of it
+    redraw(game, fill(pattern_a), SCREEN3)
     shots.append(screen_pixels(game, texts, font))
 
     for n, pixels in enumerate(shots, 1):

@@ -32,8 +32,10 @@ static unsigned char dos_major;
 #define CRIT_RETRY_OK  0x10
 #define CRIT_FAIL_OK   0x08
 
-unsigned dosio_fault_read;
-static unsigned reads;
+unsigned dosio_fault_read, dosio_fault_write, dosio_fault_full,
+         dosio_fault_close;
+static unsigned reads, writes, fulls, closes;
+static int created = -1;                /* the file dosio_create opened */
 
 /* DOS's critical error codes 00h-0Ch (Ralf Brown's Interrupt List,
    INT 24h). */
@@ -164,6 +166,7 @@ int dosio_create(const char *path)
     crit.pending = 0;
     err = _dos_creat(path, 0, &h);
     check(err, path, "creating");
+    created = h;
     return h;
 }
 
@@ -173,6 +176,16 @@ void dosio_write(int h, const void __far *buf, unsigned n, const char *path)
 
     crit.pending = 0;
     err = _dos_write(h, buf, n, &done);
+    if (dosio_fault_write != 0 && ++writes == dosio_fault_write) {
+        /* As after an ignored critical error under DOS 2.x: success and
+           a full count */
+        crit.code = 0x0A;               /* write fault */
+        crit.flags = 0x01;              /* a write */
+        crit.drive = 0;
+        crit.pending = 1;
+    }
+    if (dosio_fault_full != 0 && ++fulls == dosio_fault_full)
+        done = n / 2;                   /* as when the disk fills */
     check(err, path, "writing");
     if (done != n) {
         err_begin();
@@ -218,6 +231,11 @@ void dosio_close(int h, const char *path)
 
     crit.pending = 0;
     err = _dos_close(h);
+    if (h == created) {
+        created = -1;
+        if (dosio_fault_close != 0 && ++closes == dosio_fault_close)
+            err = 6;                    /* invalid handle */
+    }
     check(err, path, "closing");
 }
 

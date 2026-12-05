@@ -12,29 +12,9 @@
 
 #define BIOS_TICKS (*(volatile unsigned long __far *)MK_FP(0x40, 0x6C))
 
-int timer_fault_atexit;
-
-/* machine_restore() at exit too, so that an exit path that forgets it
-   cannot leave INT 8 pointing into freed memory. machine_restore() is
-   idempotent. */
-static void __cdecl restore_at_exit(void)
-{
-    machine_restore();
-}
-
 void timer_install(void)
 {
-    static int registered;
-
-    /* Registered before anything changes: if it cannot be, nothing has. */
-    if (!registered) {
-        if (timer_fault_atexit || atexit(restore_at_exit) != 0) {
-            err_begin();
-            err_str("cannot register the exit handler");
-            err_end(EXIT_NOMEM);
-        }
-        registered = 1;
-    }
+    machine_guard();                    /* before anything changes */
     tmr_install(&machine_changed);
 }
 
@@ -46,6 +26,11 @@ void timer_restore(void)
 unsigned long timer_ticks(void)
 {
     return tmr_ticks();
+}
+
+void timer_snapshot(unsigned long *ticks, unsigned long *bios)
+{
+    tmr_snapshot(ticks, bios);
 }
 
 unsigned long timer_bios_ticks(void)

@@ -68,6 +68,9 @@ static void usage(FILE *fp)
         "  /gfxtest:P     draw the test screens, capture them to P1.CAP-P3.CAP\n"
         "                 and the font to P.FNT, and exit\n"
         "  /fault:read:N  make the Nth file read meet a critical error\n"
+        "  /fault:write:N make the Nth file write meet a critical error\n"
+        "  /fault:full:N  make the Nth file write find the disk full\n"
+        "  /fault:close:N make the Nth close of a written file fail\n"
         "  /fault:atexit  make registering the exit handler fail\n", fp);
 }
 
@@ -150,6 +153,21 @@ static void check_all(void)
     fputs(" bytes\n", stdout);
 }
 
+/* /fault:KIND:N: N, from 1 to 65,535, after prefix characters of a.
+   Reports a usage error and returns 0 if it is not. */
+static int fault_count(const char *a, unsigned prefix, unsigned *n)
+{
+    char *end;
+    unsigned long v = strtoul(a + prefix, &end, 10);
+
+    if (*end != '\0' || end == a + prefix || v == 0 || v > 65535u) {
+        bad_arg("bad fault count", a);
+        return 0;
+    }
+    *n = (unsigned)v;
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = NULL;
@@ -210,16 +228,19 @@ int main(int argc, char **argv)
         } else if (stricmp(a, "/timertest") == 0) {
             timertest = 1;
         } else if (stricmp(a, "/fault:atexit") == 0) {
-            timer_fault_atexit = 1;
+            machine_fault_atexit = 1;
         } else if (strnicmp(a, "/fault:read:", 12) == 0) {
-            char *end;
-            unsigned long n = strtoul(a + 12, &end, 10);
-
-            if (*end != '\0' || n == 0 || n > 65535u) {
-                bad_arg("bad fault count", a);
+            if (!fault_count(a, 12, &dosio_fault_read))
                 return EXIT_USAGE;
-            }
-            dosio_fault_read = (unsigned)n;
+        } else if (strnicmp(a, "/fault:write:", 13) == 0) {
+            if (!fault_count(a, 13, &dosio_fault_write))
+                return EXIT_USAGE;
+        } else if (strnicmp(a, "/fault:full:", 12) == 0) {
+            if (!fault_count(a, 12, &dosio_fault_full))
+                return EXIT_USAGE;
+        } else if (strnicmp(a, "/fault:close:", 13) == 0) {
+            if (!fault_count(a, 13, &dosio_fault_close))
+                return EXIT_USAGE;
         } else if (a[0] == '-' || a[0] == '/') {
             bad_arg("unrecognized option", a);
             return EXIT_USAGE;

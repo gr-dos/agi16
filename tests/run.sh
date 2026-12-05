@@ -183,6 +183,15 @@ rem --- video: the test screens, timing with video, a data error in mode 0Dh
 call run 16 /gfxtest:G
 call run 17 /cycles:3 /stats world
 call run 19 /gfxtest:TOOLONG
+rem --- the capture failing, with the timer and mode 0Dh in: a path that
+rem --- cannot be created, a critical error on a write, a full disk, and
+rem --- the close failing
+call run 24 /cycles:2 /errout /capture:NODIR\X.CAP world
+call run 25 /cycles:2 /errout /capture:W.CAP /fault:write:3 world
+call run 26 /cycles:2 /errout /capture:W.CAP /fault:full:1 world
+call run 27 /cycles:2 /errout /capture:W.CAP /fault:close:1 world
+rem --- the exit safeguard failing on the video-only path
+call run 94 /errout /fault:atexit /gfxtest:F
 rem --- malformed input
 EOS
 step=50
@@ -223,6 +232,8 @@ call run 35 /nogfx /cycles:3 world
 rem --- mode 0Dh on an EGA 8086
 call run 39 /gfxtest:M
 call run 28 /cycles:3 /capture:M.CAP world
+call run 29 /cycles:2 /errout /capture:W2.CAP /fault:write:3 world
+call run 93 /cycles:31 /stats world
 call run 36 /nogfx /cycles:31 /stats world
 EOS
 
@@ -731,6 +742,27 @@ rc 17 0
 timing_check 17 3 12 15
 rc 19 1
 expect 19 < /dev/null
+rc 24 2
+expect 24 <<'EOS'
+agi16: NODIR\X.CAP: DOS error 3 while creating
+EOS
+rc 25 2
+expect 25 <<'EOS'
+agi16: W.CAP: write fault (critical error 0x0A) while writing
+EOS
+rc 26 2
+expect 26 <<'EOS'
+agi16: W.CAP: the disk is full
+EOS
+rc 27 2
+expect 27 <<'EOS'
+agi16: W.CAP: DOS error 6 while closing
+EOS
+rc 94 3
+expect 94 <<'EOS'
+agi16: cannot register the exit handler
+EOS
+if [ -e F1.CAP ]; then not_ok "step 94: wrote F1.CAP"; else ok; fi
 
 # malformed input: status 2, and the message naming the problem. The
 # resources before the bad one are listed first.
@@ -898,6 +930,15 @@ capture_check 39 M
 rc 28 0
 expect 28 < /dev/null
 blank_capture 28 M.CAP
+# DOS 2.x: the write's critical error is not reported by DOS; dosio
+# notices it all the same
+rc 29 2
+expect 29 <<'EOS'
+agi16: W2.CAP: write fault (critical error 0x0A) while writing
+EOS
+# with video on the 8086: the mode set is outside the measured interval
+rc 93 0
+timing_check 93 31 180 189
 # the same at XT speed: the 8086 at cycles=300 takes a few ticks more
 rc 36 0
 timing_check 36 31 180 189

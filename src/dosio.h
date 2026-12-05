@@ -40,6 +40,10 @@ void dosio_write(int h, const void __far *buf, unsigned n, const char *path);
 
 /* Test switches (docs/ARCHITECTURE.md, "Switches") */
 extern unsigned dosio_fault_read;   /* /fault:read:N; 0 = none */
+/* /fault:write:N: the Nth write meets a critical error (as /fault:read)
+   /fault:full:N: the Nth write writes half its bytes (a full disk)
+   /fault:close:N: the Nth close of a created file fails (DOS error 6) */
+extern unsigned dosio_fault_write, dosio_fault_full, dosio_fault_close;
 /* /int24test[:HH]: INT 24h with the flags HH (hex, default 38h: Fail,
    Retry and Ignore allowed); prints, then exits */
 void dosio_int24test(unsigned char ah);

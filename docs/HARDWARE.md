@@ -239,10 +239,13 @@ interpreter cycle (`v10`, in twentieths of a second) and the sound notes
   and is idempotent. It makes no DOS call, so that the INT 24h handler
   can use it (below). The PIT goes back to mode 3 with a divisor of
   65,536, as the BIOS sets it. It is called on every orderly exit path,
-  and is also registered with `atexit` before the timer changes
-  anything, so that an exit path that forgets it still cannot leave
-  INT 8 pointing into freed memory. If the registration fails, agi16
-  exits with status 3 before changing anything:
+  and is also registered with `atexit` by `machine_guard()`, which every
+  module that changes the machine (the timer, the display) calls before
+  its first change, so the safeguard is in place whichever comes first,
+  including the display alone under `/gfxtest`. An exit path that
+  forgets `machine_restore()` still cannot leave INT 8 pointing into
+  freed memory, or the screen in mode 0Dh. If the registration fails,
+  agi16 exits with status 3 before changing anything:
   - a normal quit;
   - a usage error after installation;
   - a data error, or out of memory;
