@@ -1,0 +1,28 @@
+# PIC_PENS: light red (12), priority 8. A pen of size s is s + 1 pixels
+# wide and 2s + 1 high; its left edge is (2x - s) / 2 in AGI pixels, its
+# top y - s, kept inside the screen.
+fill 15 4
+# solid circle 0 at (5,5): one pixel
+px 5 5 12 8
+# solid rectangle 2 at (20,20): x (40-2)/2 = 19 to 21, y 18 to 22
+rect 19 18 21 22 12 8
+# solid circle 2 at (40,40): x 39-41, y 38-42; the circle's rows are
+# .X. XXX XXX XXX .X.
+px 40 38 12 8
+rect 39 39 41 41 12 8
+px 40 42 12 8
+# rectangle 3 at (0,0): left edge -3 kept at 0, top -3 kept at 0
+rect 0 0 3 6 12 8
+# rectangle 1 at (159,167): left (318-1)/2 = 158, top 166 kept at 167-2
+rect 158 165 159 167 12 8
+# splatter circle 3 at (80,80), texture 10h: x 78-81, y 77-83, rows
+# .XX. .XX. XXXX XXXX XXXX .XX. .XX. (20 pixels). The shift register
+# starts at 10h | 1 = 11h; for each pixel of the shape it shifts right,
+# XORing in B8h when a 1 falls out, and the pixel is drawn when its low
+# two bits are 10. Worked through, that is the 4th, 7th, 12th and 18th
+# pixels: 11 B0 58 2C [16] 0B BD [E6] 73 81 F8 7C [3E] 1F B7 E3 C9 DC
+# [6E] 37 A3
+px 80 78 12 8
+px 80 79 12 8
+px 81 80 12 8
+px 80 82 12 8
