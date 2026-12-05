@@ -26,6 +26,7 @@
 #include "input.h"
 #include "obj.h"
 #include "state.h"
+#include "timer.h"
 
 /* src/kbd.asm */
 int __cdecl kbd_ready(void);
@@ -122,4 +123,62 @@ void input_poll(void)
     }
     while (kbd_ready())
         input_key(kbd_get());
+}
+
+/* A key for a waiting window: 1 Enter, 0 Esc, -1 another; Ctrl-Break
+   stops agi16 */
+static int reply(unsigned ax)
+{
+    if (ax == 0)
+        err_break();
+    if ((ax & 0xFF) == 0x0D)
+        return 1;
+    if ((ax & 0xFF) == 0x1B)
+        return 0;
+    return -1;
+}
+
+/* The real keyboard under /keys: Ctrl-Break alone */
+static void drain(void)
+{
+    while (kbd_ready())
+        if (kbd_get() == 0)
+            err_break();
+}
+
+int input_wait_reply(void)
+{
+    unsigned ax;
+    int r;
+
+    if (debug_keys_path != NULL) {
+        for (;;) {
+            drain();
+            if (!debug_reply_next(&ax))
+                debug_no_reply();
+            if ((r = reply(ax)) >= 0)
+                return r;
+        }
+    }
+    while (kbd_ready())                 /* the keys already waiting */
+        if (kbd_get() == 0)
+            err_break();
+    for (;;)
+        if (kbd_ready() && (r = reply(kbd_get())) >= 0)
+            return r;
+}
+
+void input_wait_reply_until(unsigned long start, unsigned long wait)
+{
+    unsigned ax;
+
+    while (timer_ticks() - start < wait) {
+        if (debug_keys_path != NULL) {
+            drain();
+            if (debug_reply_next(&ax) && reply(ax) >= 0)
+                return;
+        } else if (kbd_ready() && reply(kbd_get()) >= 0) {
+            return;
+        }
+    }
 }

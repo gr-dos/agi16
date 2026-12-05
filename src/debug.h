@@ -31,6 +31,16 @@ void debug_cycle_begin(unsigned long n);
    is left */
 int debug_keys_next(unsigned *ax);
 
+/* The script's next reply line for this cycle (a key for a waiting
+   window), 0 if none is left; the cycle's dump and capture lines before
+   it in the script are done first, with the window on the screen */
+int debug_reply_next(unsigned *ax);
+
+/* A window waits for Enter or Esc and the script has no reply for it:
+   a usage error */
+void debug_no_reply(void);
+#pragma aux debug_no_reply aborts;
+
 /* The end of the cycle, after the screen is updated, or when quit ends
    it early: the script's dump and capture lines for it. Does nothing if
    they are done already. */

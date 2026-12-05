@@ -218,7 +218,7 @@ argument (0 only in 2.089), and `print.at` / `print.at.v` take 4
 | 98 | 62 | `load.sound` | `n` | M1 (sound) |
 | 99 | 63 | `sound` | `nf` | M1 (sound) |
 | 100 | 64 | `stop.sound` | — | M1 (sound) |
-| 101 | 65 | `print` | `m` | M1 |
+| 101 | 65 | `print` | `m` | M1: done |
 | 102 | 66 | `print.v` | `v` |  |
 | 103 | 67 | `display` | `nnm` |  |
 | 104 | 68 | `display.v` | `vvv` |  |
@@ -251,7 +251,7 @@ argument (0 only in 2.089), and `print.at` / `print.at.v` take 4
 | 131 | 83 | `program.control` | — |  |
 | 132 | 84 | `player.control` | — |  |
 | 133 | 85 | `obj.status.v` | `v` |  |
-| 134 | 86 | `quit` | `n` | M1: without video, quits at once; the prompt with `text` |
+| 134 | 86 | `quit` | `n` | M1: done |
 | 135 | 87 | `show.mem` | — |  |
 | 136 | 88 | `pause` | — |  |
 | 137 | 89 | `echo.line` | — |  |

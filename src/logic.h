@@ -16,6 +16,10 @@
    error. */
 void logic_scan(unsigned num, const unsigned char *res, unsigned len);
 
+/* Message num of a loaded logic, or NULL if there is none (for %m and
+   %g in a window's text) */
+const char *logic_message(unsigned lnum, unsigned num);
+
 /* Print each command as it runs (/trace). */
 extern int logic_trace;
 
@@ -32,7 +36,7 @@ extern int logic_stats;
  * starting v10 twentieths of a second after the last (back to back with
  * /fast). Stops with status 0 after max_cycles cycles (0: no limit) or
  * at quit, blitting the last frame and writing the capture (/capture).
- * The commands of modules not written yet (text, sound) are
+ * The commands of modules not written yet (sound) are
  * traced and otherwise skipped.
  */
 void logic_run(unsigned long max_cycles, int video);
