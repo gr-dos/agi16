@@ -20,6 +20,7 @@
 #include "dosio.h"
 #include "heap.h"
 #include "logic.h"
+#include "number.h"
 #include "timer.h"
 #include "gfx.h"
 #include "pic.h"
@@ -165,10 +166,9 @@ static void check_all(void)
    Reports a usage error and returns 0 if it is not. */
 static int fault_count(const char *a, unsigned prefix, unsigned *n)
 {
-    char *end;
-    unsigned long v = strtoul(a + prefix, &end, 10);
+    unsigned long v;
 
-    if (*end != '\0' || end == a + prefix || v == 0 || v > 65535u) {
+    if (!num_parse(a + prefix, 65535u, &v) || v == 0) {
         bad_arg("bad fault count", a);
         return 0;
     }
@@ -208,10 +208,7 @@ int main(int argc, char **argv)
         } else if (stricmp(a, "/stats") == 0) {
             logic_stats = 1;
         } else if (strnicmp(a, "/cycles:", 8) == 0) {
-            char *end;
-
-            cycles = strtoul(a + 8, &end, 10);
-            if (*end != '\0' || end == a + 8 || cycles == 0) {
+            if (!num_parse(a + 8, 0xFFFFFFFFul, &cycles) || cycles == 0) {
                 bad_arg("bad cycle count", a);
                 return EXIT_USAGE;
             }

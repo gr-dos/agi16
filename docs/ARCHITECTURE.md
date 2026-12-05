@@ -248,7 +248,7 @@ agi16 has test-only switches that produce explicit, documented outputs.
 | Switch | Effect |
 |---|---|
 | `/keys:FILE` | read keystrokes from a script instead of the keyboard (below, "The key script"). Each line is a cycle number and an action: a key (ASCII and scan code, or a name), `dump`, or `capture`. The keyboard is still read for Ctrl-Break |
-| `/cycles:N` | quit (status 0) after N cycles; N is at least 1 |
+| `/cycles:N` | quit (status 0) after N cycles; N is from 1 to 4,294,967,295. The cycle count never wraps: without `/cycles` it stops at 4,294,967,295 |
 | `/dump:FILE` | the logical dump file. Written at each `dump` line of the key script, and at the end of the run (`quit` or `/cycles`): a record each, one after another in the file |
 | `/capture:FILE` | the framebuffer capture file. Written at each `capture` line that names no file of its own, and at the end of the run (`quit` or `/cycles`), after the last blit and before the mode is restored |
 | `/fast` | ignore `v10` and run cycles back to back; the sound and timer still run |
@@ -263,7 +263,7 @@ agi16 has test-only switches that produce explicit, documented outputs.
 | `/gfxtest:P` | needs an EGA: draw three test screens through the packed buffer, the dirty rectangles and the text routine, write their captures to `P1.CAP`-`P3.CAP` and the ROM font to `P.FNT` (P is at most 6 characters), restore the mode and exit. `scripts/check-captures` checks them (below) |
 | `/fault:write:N` | make the Nth DOS write behave as after an ignored critical error: reported success, and the error record set |
 | `/fault:full:N` | make the Nth DOS write write only half its bytes, as when the disk fills |
-| `/fault:close:N` | make the Nth close of a file agi16 created fail with DOS error 6 |
+| `/fault:close:N` | make the Nth close of a file agi16 created fail with DOS error 6, counting every such file, however many are open at once (a dump file stays open while captures are written) |
 | `/fault:spans:N` | give the picture fill a span stack of N entries (at most 1,024), so that the full-stack error can be tested |
 | `/fault:atexit` | make registering the exit handler (`machine_guard()`) fail, which must exit with status 3 before the timer or the display changes anything |
 
@@ -301,16 +301,25 @@ cycles counted from 1 and in order; blank lines, and anything after a
 |---|---|
 | `N key A S` | in cycle N, the key with ASCII code A and scan code S, as INT 16h gives them (decimal, or hex with `0x`) |
 | `N key NAME` | the same for `up`, `down`, `left`, `right`, `home`, `end`, `pgup`, `pgdn`, `stop` (the keypad's 5), `enter`, `esc`, or `break` (Ctrl-Break, `0 0`) |
-| `N dump` | at the end of cycle N, after the screen is updated, a record in the `/dump` file |
+| `N dump` | at the end of cycle N, after the screen is updated (or when `quit` ends it), a record in the `/dump` file |
 | `N capture [FILE]` | at the same point, a capture to FILE, or to the `/capture` file (not with `/nogfx`) |
 
 A cycle's keys are all taken at its start (step 3), before its dumps and
-captures, whatever their order in the script. The script is read and
-checked before anything changes; a bad one is a usage error (status 1)
-naming the file and line. `scripts/check-dump` and
-`scripts/check-captures` name a record of a file of several as
-`PATH@CYCLE`, or `PATH@CYCLE+` for the last, the end of the run, when a
-`dump` line has the same cycle.
+captures, whatever their order in the script. When `quit` ends a cycle
+early, that cycle's `dump` and `capture` lines are still done, as the
+cycle stands (no further step), before the end of the run's own capture
+and dump record. Numbers are strict: decimal digits (leading zeros are
+still decimal) or `0x` and hex digits, with no sign, within the field's
+range; the switches' numbers are read the same way (`src/number.c`).
+Lines end with LF or CR LF, the last perhaps with neither; a NUL byte, or
+a CR anywhere else, is an error, since it would hide the rest of its
+line. The script is read and checked before anything changes; a bad one
+is a usage error (status 1) naming the file and line.
+
+`scripts/check-dump` and `scripts/check-captures` name a record of a file
+of several as `PATH@N` (the only record of cycle N), `PATH@N:K` (the Kth
+record of cycle N, from 1: a `dump` line and the end of the run can share
+a cycle), or `PATH@N+` (the last record, which must be of cycle N).
 
 ### Logical dumps
 

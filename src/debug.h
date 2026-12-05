@@ -31,8 +31,9 @@ void debug_cycle_begin(unsigned long n);
    is left */
 int debug_keys_next(unsigned *ax);
 
-/* The end of the cycle, after the screen is updated: the script's dump
-   and capture lines for it */
+/* The end of the cycle, after the screen is updated, or when quit ends
+   it early: the script's dump and capture lines for it. Does nothing if
+   they are done already. */
 void debug_cycle_end(void);
 
 #endif

@@ -4,7 +4,7 @@
 # and scripts/check-fill) must accept a complete format-1 dump, with an
 # unknown extension section, and reject each incomplete or ambiguous
 # one, and pick the record named from a file of several (PATH@CYCLE,
-# PATH@CYCLE+). The dumps are built here, field by field, as src/debug.c writes
+# PATH@CYCLE:K, PATH@CYCLE+). The dumps are built here, field by field, as src/debug.c writes
 # them. Run by `make check`.
 
 set -u
@@ -82,7 +82,7 @@ for bad in duplicate missing short long cut magic version; do
 done
 # several records: one must be named, and found once (or, with +, as
 # the last)
-for name in three@3 twice@3+; do
+for name in three@3 twice@3+ twice@3:1 twice@3:2 twicefirst@3:1; do
     if check "$name"; then
         pass=$((pass + 1))
     else
@@ -91,7 +91,9 @@ for name in three@3 twice@3+; do
     fi
 done
 for name in three three@5 three@4 twice twice@3 tail tail@3 twicefirst@3+ \
-            three@x good@3+x; do
+            three@x good@3+x twicefirst@3:2 twicefirst@3:3 three@3:0 \
+            three@3:x three@3:1+ three@3: three@-1 three@ three@0x3 \
+            three@3:01; do
     if check "$name"; then
         echo "FAIL: $name: accepted"
         fail=$((fail + 1))
@@ -99,6 +101,13 @@ for name in three three@5 three@4 twice twice@3 tail tail@3 twicefirst@3+ \
         pass=$((pass + 1))
     fi
 done
+# the second record of cycle 3 is the one with v2 = 0
+if python3 -I "$top/scripts/check-dump" --expect "$work/twicefirst.dmp@3:2" v2=0 >/dev/null 2>&1; then
+    pass=$((pass + 1))
+else
+    echo "FAIL: twicefirst@3:2 is not the second record"
+    fail=$((fail + 1))
+fi
 if python3 -I "$top/scripts/check-dump" --records 1,3,5 "$work/three.dmp" >/dev/null 2>&1 &&
    ! python3 -I "$top/scripts/check-dump" --records 1,5 "$work/three.dmp" >/dev/null 2>&1; then
     pass=$((pass + 1))

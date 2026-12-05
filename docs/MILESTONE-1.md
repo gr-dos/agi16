@@ -145,7 +145,9 @@ ARCHITECTURE.md, "Test design".
       installation bitmask and INT 23h. *The statuses, the bitmask and
       the Ctrl-Break handler are in; each module adds its restore step
       (the timer's is in). `input` notices Ctrl-Break at each poll;
-      tested with a key script, with video.*
+      the exit is tested with a scripted Ctrl-Break (the key 0000h),
+      with video. A Ctrl-Break from a real keyboard (BIOS, INT 23h) is
+      a hardware check still to do.*
 - [x] `dosio` and the INT 24h handler (never Abort or Retry); the CI
       check that file I/O goes only through `dosio`; `/int24test` and
       `/fault:read:N`.

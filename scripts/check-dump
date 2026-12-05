@@ -22,9 +22,10 @@ updating, 3 cycling; src/obj.h).
 --records checks the cycles of the file's records, in order: CYCLES is
 a list like 2,10,21.
 
-A DUMP of several records (the key script's dump lines; src/debug.c)
-names one as PATH@CYCLE, or PATH@CYCLE+ for the last, the end of the
-run, when a dump line had the same cycle.
+A DUMP of several records (the key script's dump lines, then the end
+of the run; src/debug.c) names one: PATH@N, the only record of cycle
+N; PATH@N:K, the Kth record of cycle N, from 1; or PATH@N+, the last
+record, which must be of cycle N.
 
 Either way, the dump must be complete: each required section once, with
 its length (scripts/picmap.py).

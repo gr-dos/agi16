@@ -106,6 +106,7 @@ There are two differences:
 - `src/view.c`, `src/view.h`: views: the load-time check and cel drawing
 - `src/obj.c`, `src/obj.h`: animated objects: placement, motion, the draw lists
 - `src/debug.c`, `src/debug.h`: the logical dump (`/dump`) and the key script (`/keys`)
+- `src/number.c`, `src/number.h`: strict unsigned numbers, for the switches and the key script
 - `src/input.c`, `src/input.h`, `src/kbd.asm`: the keyboard: INT 16h, the arrow keys, `set.key` controllers, Ctrl-Break
 - `src/gfx_ega.c`, `src/gfx.h`: the display: the packed buffer, dirty rectangles, the EGA blitter, ROM font text, captures
 - `src/video.asm`, `src/video.h`: display adapter detection, the BIOS mode and font, register writes (JWasm)

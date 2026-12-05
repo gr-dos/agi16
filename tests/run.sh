@@ -83,7 +83,7 @@ objfail="rnoview rdrawnov rdir rnowhere"
 
 # Bad key scripts (/keys), from step 186: each NAME's script is in
 # KB<n>.TXT (kmissing has none), and its message is checked below.
-badkeys="kmissing korder kzero kaction kname krange knonum kextra knodump knogfx knoaction klines"
+badkeys="kmissing korder kzero kaction kname krange knonum kextra knodump knogfx knoaction klines knul kcr kneg kplus kover khex"
 
 cat > rc.bat <<'EOS'
 @echo off
@@ -264,8 +264,8 @@ call run 181 /fast /cycles:12 /keys:K2.TXT /dump:K2.DMP /capture:K2E.CAP ego
 call run 182 /nogfx /fast /cycles:10 /keys:K3.TXT /dump:K3.DMP ikeys
 call run 183 /nogfx /fast /cycles:50 /keys:K4.TXT /dump:K4.DMP ikeys
 call run 184 /fast /cycles:50 /errout /keys:K5.TXT ego
-autotype -w 1 -p 0.5 right q
-call run 185 /nogfx /cycles:200 /dump:K6.DMP ikeys
+autotype -w 1 -p 0.5 right q q q
+call run 185 /nogfx /cycles:400 /dump:K6.DMP ikeys
 rem --- malformed input
 EOS
 # The key scripts. K1: Questive's ego walks right from (80,140) for 8
@@ -310,6 +310,12 @@ for case in $badkeys; do
     knogfx)    printf '3 capture X.CAP\n' ;;
     knoaction) printf '3\n' ;;
     klines)    awk 'BEGIN { for (i = 0; i < 4096; i++) print "" }' ;;
+    knul)      printf '3 dump\000 jump\n' ;;
+    kcr)       printf '3 dump\r jump\n' ;;
+    kneg)      printf '3 key -1 0\n' ;;
+    kplus)     printf '3 key +1 0\n' ;;
+    kover)     printf '4294967296 dump\n' ;;
+    khex)      printf '3 key 0x 0\n' ;;
     esac > "KB$step.TXT"
     [ "$case" = kmissing ] && rm -f "KB$step.TXT"
     if [ "$case" = knodump ]; then
@@ -319,6 +325,23 @@ for case in $badkeys; do
     fi
     step=$((step + 1))
 done
+# 204: a capture created and closed while the dump file is open; the
+# second close (the dump's, at the end) fails
+printf '1 dump\n2 capture KF.CAP\n' > KF.TXT
+# 205: numbers: leading zeros are decimal, hex either case, the largest
+# cycle; the last line has no LF
+printf '3 key 010 0x1e\n3 dump\n4 key 0x61 0X1E\n4 dump\n4294967295 dump' > KG.TXT
+# 206: quit, then a dump and a named capture, in one cycle
+printf '6 key 113 16\n6 dump\n6 capture KQ.CAP\n' > KQ.TXT
+cat >> ega.bat <<'EOS'
+call run 204 /cycles:3 /errout /keys:KF.TXT /dump:KF.DMP /fault:close:2 ego
+call run 205 /nogfx /fast /cycles:5 /keys:KG.TXT /dump:KG.DMP ikeys
+call run 206 /fast /cycles:50 /keys:KQ.TXT /dump:KQ.DMP /capture:KQE.CAP ikeys
+call run 207 /nogfx /cycles:-1 hello
+call run 208 /nogfx /cycles:4294967296 hello
+call run 209 /nogfx /cycles:+5 hello
+call run 210 /nogfx /fault:read:-1 /cycles:2 hello
+EOS
 step=50
 for case in $malformed; do
     printf 'call run %d /check /errout bad\\%s\n' "$step" "$case" >> ega.bat
@@ -1116,15 +1139,22 @@ obj_expect 182 K3.DMP@9 v6=0 o0.dir=0
 rc 183 0
 expect 183 < /dev/null
 check "step 183: records" python3 -I "$top/scripts/check-dump" --records 6 "$work/K4.DMP"
-# 184: Ctrl-Break from the keyboard, with video: status 4, the machine
-# restored (rc)
+# 184: a scripted Ctrl-Break (the key 0000h from /keys), with video:
+# status 4, the machine restored (rc). This takes the same path as the
+# BIOS's 0000h; a Ctrl-Break from a real keyboard (BIOS, INT 23h) is a
+# hardware check still to do.
 rc 184 4
 expect 184 <<'EOS'
 agi16: stopped by Ctrl-Break
 EOS
 # 185: real keys through INT 16h, typed by DOSBox-X's AUTOTYPE: Right,
-# then q, half a second apart, a second after the batch went on; ego
-# walking right when q quit, well before the 200th cycle
+# then q three times, half a second apart, a second after the batch went
+# on; ego walking right when q quit, well before the 400th cycle (at
+# cycle 29 when idle). q is typed three times because AUTOTYPE once lost
+# a key on a loaded host. The q's left over cannot matter: the steps
+# after it in this batch use /keys (which drains the keyboard), stop on a
+# usage error, or check only an error message; the other batches are
+# separate DOSBox-X runs.
 rc 185 0
 expect 185 < /dev/null
 obj_expect 185 K6.DMP v6=3 o0.dir=3 v10=1
@@ -1134,7 +1164,7 @@ data = open(sys.argv[1], "rb").read()
 print(int.from_bytes(data[10:14], "little"))
 EOS
 )
-if [ -n "$k6" ] && [ "$k6" -lt 200 ]; then ok; else not_ok "step 185: quit in cycle ${k6:-?}, expected before 200"; fi
+if [ -n "$k6" ] && [ "$k6" -lt 400 ]; then ok; else not_ok "step 185: quit in cycle ${k6:-?}, expected before 400"; fi
 # bad key scripts: usage errors, before anything changes
 keys_message() {
     case $1 in
@@ -1150,13 +1180,48 @@ keys_message() {
     knogfx)    echo "KB$2.TXT: line 1: capture needs video (not /nogfx)" ;;
     knoaction) echo "KB$2.TXT: line 1: an action is missing" ;;
     klines)    echo "KB$2.TXT: more than 4096 lines" ;;
+    knul)      echo "KB$2.TXT: line 1: a NUL byte" ;;
+    kcr)       echo "KB$2.TXT: line 1: a CR not followed by LF" ;;
+    kneg|kplus|kover|khex)
+               echo "KB$2.TXT: line 1: not a number in range" ;;
     esac
 }
 step=186
 for case in $badkeys; do
     rc "$step" 1
-    echo "agi16: $(keys_message "$case" "$step")" | expect "$step"
+    # a here-document, not a pipe: expect must run in this shell, or
+    # its count of failures is lost
+    expect "$step" <<EOS
+agi16: $(keys_message "$case" "$step")
+EOS
     step=$((step + 1))
+done
+
+# 204: /fault:close counts every file agi16 created: the dump file's
+# close fails though a capture was created and closed meanwhile
+rc 204 2
+expect 204 <<'EOS'
+agi16: KF.DMP: DOS error 6 while closing
+EOS
+# 205: strict numbers
+rc 205 0
+expect 205 < /dev/null
+check "step 205: records" python3 -I "$top/scripts/check-dump" --records 3,4,5 "$work/KG.DMP"
+obj_expect 205 KG.DMP@3 v19=10
+obj_expect 205 KG.DMP@4 v206=1 v19=0
+# 206: quit in cycle 6, then that cycle's dump and capture lines, as the
+# cycle stands; then the end of the run (the same state)
+rc 206 0
+expect 206 < /dev/null
+check "step 206: records" python3 -I "$top/scripts/check-dump" --records 6,6 "$work/KQ.DMP"
+check "step 206: capture" python3 -I "$top/scripts/check-captures" --dump "$work/KQ.DMP@6:1" "$work/KQ.CAP"
+check "step 206: final capture" python3 -I "$top/scripts/check-captures" --dump "$work/KQ.DMP@6+" "$work/KQE.CAP"
+obj_expect 206 KQ.DMP@6:1 o0.x=20 o0.y=100
+obj_expect 206 KQ.DMP@6:2 o0.x=20 o0.y=100
+# 207-210: strict switch numbers: no sign, no overflow
+for s in 207 208 209 210; do
+    rc $s 1
+    expect $s < /dev/null
 done
 
 # views that fail the load-time check
@@ -1183,7 +1248,10 @@ view_message() {
 step=150
 for case in $badviews; do
     rc "$step" 2
-    { echo 'logic 0: 6 bytes'; echo "agi16: view 0, $(view_message "$case")"; } | expect "$step"
+    expect "$step" <<EOS
+logic 0: 6 bytes
+agi16: view 0, $(view_message "$case")
+EOS
     step=$((step + 1))
 done
 # object games that fail when run

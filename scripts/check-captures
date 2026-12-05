@@ -27,8 +27,9 @@ rest of the screen black.
 
 --dump DUMP FILE checks a capture against a logical dump taken at the
 same moment (a key script's dump and capture lines of one cycle): the
-game area is the dump's visual plane (DUMP may be PATH@CYCLE, as in
-scripts/check-dump), the rest of the screen black.
+game area is the dump's visual plane (DUMP may name one record of
+several, PATH@N, PATH@N:K or PATH@N+, as in scripts/check-dump), the
+rest of the screen black.
 
 Exits 0 if every capture matches, 1 with the first difference if not.
 This is a host-side test tool. It is not part of agi16.exe.

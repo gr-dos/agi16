@@ -574,7 +574,9 @@ static void new_room(unsigned room)
 static int with_video;
 
 /* The end of a run, after quit or the last cycle: with video, the last
-   frame blitted and the capture written (/capture); then the machine
+   frame blitted; the key script's dump and capture lines for this cycle
+   if quit ended it early (as the cycle stands: no further step); the
+   capture (/capture) and the final dump record; then the machine
    restored, /stats, and status 0. */
 static void finish(void)
 {
@@ -586,11 +588,11 @@ static void finish(void)
     ticks -= ticks_start;
     bios -= bios_start;
 
-    if (with_video) {
+    if (with_video)
         gfx_flush();
-        if (gfx_capture_path != NULL)
-            gfx_capture(gfx_capture_path);
-    }
+    debug_cycle_end();          /* nothing left after a complete cycle */
+    if (with_video && gfx_capture_path != NULL)
+        gfx_capture(gfx_capture_path);
     if (debug_dump_path != NULL) {
         debug_dump(debug_dump_path, cycle);
         debug_dump_close();
@@ -788,7 +790,9 @@ void logic_run(unsigned long max_cycles, int video)
         gfx_install();
     timer_snapshot(&ticks_start, &bios_start);
     last = ticks_start;
-    for (cycle = 1; max_cycles == 0 || cycle <= max_cycles; cycle++) {
+    /* The cycle count never wraps: with no limit it stops at
+       4,294,967,295, and /cycles can be as high as that. */
+    for (cycle = 1;; cycle += cycle != 0xFFFFFFFFul) {
         /* The main loop, steps 1-3 (ARCHITECTURE.md): the controllers
            and v19 cleared; wait until v10 twentieths of a second have
            passed since the last cycle began, polling the keyboard, as
@@ -812,7 +816,8 @@ void logic_run(unsigned long max_cycles, int video)
         obj_cycle_after();
         gfx_flush();
         debug_cycle_end();              /* the key script's dumps */
+        if (cycle == max_cycles)
+            break;
     }
-    cycle--;                            /* the cycles that ran */
     finish();
 }

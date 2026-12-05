@@ -35,7 +35,10 @@ static unsigned char dos_major;
 unsigned dosio_fault_read, dosio_fault_write, dosio_fault_full,
          dosio_fault_close;
 static unsigned reads, writes, fulls, closes;
-static int created = -1;                /* the file dosio_create opened */
+/* The files dosio_create opened and dosio_close has not closed, a bit
+   for each handle (a DOS handle is below 256), for /fault:close: a dump
+   file stays open across the captures written meanwhile. */
+static unsigned char created[256 / 8];
 
 /* DOS's critical error codes 00h-0Ch (Ralf Brown's Interrupt List,
    INT 24h). */
@@ -166,7 +169,8 @@ int dosio_create(const char *path)
     crit.pending = 0;
     err = _dos_creat(path, 0, &h);
     check(err, path, "creating");
-    created = h;
+    if ((unsigned)h < 256)
+        created[h / 8] |= (unsigned char)(1 << (h % 8));
     return h;
 }
 
@@ -231,8 +235,8 @@ void dosio_close(int h, const char *path)
 
     crit.pending = 0;
     err = _dos_close(h);
-    if (h == created) {
-        created = -1;
+    if ((unsigned)h < 256 && (created[h / 8] & (1 << (h % 8)))) {
+        created[h / 8] &= (unsigned char)~(1 << (h % 8));
         if (dosio_fault_close != 0 && ++closes == dosio_fault_close)
             err = 6;                    /* invalid handle */
     }

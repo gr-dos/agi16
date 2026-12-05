@@ -366,7 +366,10 @@ Ctrl-Break makes the BIOS put 0000h in the buffer, and agi16 stops when
 it reads it, at the next poll: the main loop makes no DOS call, so
 waiting for DOS's own INT 23h would not do. (DOS also notices the break
 at its next call, and libc16's SIGINT handler gives the same exit.)
-The tests type real keys with DOSBox-X's `AUTOTYPE`.
+The tests type real keys with DOSBox-X's `AUTOTYPE`, and give the key
+0000h from a key script to test the Ctrl-Break exit, which takes the
+same path as the BIOS's 0000h. A Ctrl-Break from a real keyboard, through
+the BIOS and DOS's INT 23h, is a hardware check still to do.
 
 ## Testing the advertised minimum
 

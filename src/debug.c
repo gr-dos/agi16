@@ -28,16 +28,17 @@
  *   N capture [F]    a capture to F (default: the /capture file), at
  *                    the end of cycle N; not with /nogfx
  *
- * With /keys the keyboard is not read at all.
+ * Numbers are strict (number.h). Lines end with LF or CR LF; a NUL or a
+ * stray CR is an error. With /keys the keyboard is read for Ctrl-Break
+ * alone.
  */
 
 #include <string.h>
 
-#include <stdlib.h>
-
 #include "agi16.h"
 #include "debug.h"
 #include "heap.h"
+#include "number.h"
 #include "dosio.h"
 #include "gfx.h"
 #include "obj.h"
@@ -203,13 +204,11 @@ static char *next_word(char **p)
 
 static unsigned long number(const char *w, unsigned long max)
 {
-    char *end;
     unsigned long n;
 
     if (w == NULL)
         keys_fail("a number is missing");
-    n = strtoul(w, &end, 0);
-    if (*end != '\0' || end == w || n > max)
+    if (!num_parse(w, max, &n))
         keys_fail("not a number in range");
     return n;
 }
@@ -232,10 +231,18 @@ void debug_keys_load(int video)
         keys_file_fail("cut short while reading");
     dosio_close(h, debug_keys_path);
     text[len] = '\0';
-    /* at most one action a line */
-    for (n = 1, i = 0; i < len; i++)
+    /* Lines end with LF or CR LF; the last may have neither. A NUL, or
+       a CR anywhere else, would hide the rest of its line, so they are
+       errors. At most one action a line. */
+    for (n = 1, i = 0; i < len; i++) {
+        keys_line = n;
+        if (text[i] == '\0')
+            keys_fail("a NUL byte");
+        if (text[i] == '\r' && text[i + 1] != '\n')
+            keys_fail("a CR not followed by LF");
         if (text[i] == '\n')
             n++;
+    }
     if (n > KEYS_MAX_LINES)
         keys_file_fail("more than 4096 lines");
     acts = res_alloc(n * sizeof(struct action), "key script", -1);
@@ -277,7 +284,7 @@ void debug_keys_load(int video)
         if (stricmp(kind, "key") == 0) {
             a->kind = K_KEY;
             w = next_word(&p);
-            if (w != NULL && (w[0] < '0' || w[0] > '9')) {
+            if (w != NULL && ((w[0] | 0x20) >= 'a' && (w[0] | 0x20) <= 'z')) {
                 unsigned k;
 
                 for (k = 0; k < KEY_NAMES; k++)

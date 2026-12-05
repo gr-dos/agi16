@@ -5,6 +5,8 @@ dumps"), for scripts/check-dump and scripts/check-captures.
 This is a host-side test module. It is not part of agi16.exe.
 """
 
+import re
+
 W, H = 160, 168
 
 
@@ -122,35 +124,43 @@ def read_records(path):
 
 
 def read_dump(path):
-    """A dump's cycle and its sections, {tag: bytes}. PATH@N names the
-    record of cycle N in a file of several (the key script's dump lines,
-    then the end of the run): it must be the only one of that cycle, or
-    the last, the end of the run, with @N+ (src/debug.c). Without @, the
-    file must hold one record."""
-    want, last = None, False
+    """A dump's cycle and its sections, {tag: bytes}. A file may hold
+    several records (the key script's dump lines, then the end of the
+    run; src/debug.c), several of one cycle among them. Without @, the
+    file must hold one record. Otherwise:
+
+      PATH@N     the record of cycle N, which must be the only one
+      PATH@N:K   the Kth record of cycle N, from 1
+      PATH@N+    the last record (the end of the run), of cycle N
+    """
+    want = None
     if "@" in path:
-        path, n = path.rsplit("@", 1)
-        if n.endswith("+"):
-            last, n = True, n[:-1]
-        if not n.isdigit():
-            raise MapError("%s: bad record cycle %r" % (path, n))
-        want = int(n)
+        path, want = path.rsplit("@", 1)
     records = read_records(path)
     if want is None:
         if len(records) != 1:
             raise MapError("%s: %d records: name one with @CYCLE"
                            % (path, len(records)))
         return records[0]
-    match = [r for r in records if r[0] == want]
+    m = re.fullmatch(r"(\d+)(?::([1-9]\d*)|(\+))?", want)
+    if m is None:
+        raise MapError("%s: bad record selector @%s (@N, @N:K or @N+)"
+                       % (path, want))
+    n, k, last = int(m.group(1)), m.group(2), m.group(3)
+    match = [r for r in records if r[0] == n]
     if last:
-        if not match or records[-1][0] != want:
-            raise MapError("%s: the last record is not of cycle %d"
-                           % (path, want))
+        if records[-1][0] != n:
+            raise MapError("%s: the last record is of cycle %d, not %d"
+                           % (path, records[-1][0], n))
         return records[-1]
+    if k:
+        if int(k) > len(match):
+            raise MapError("%s: %d records of cycle %d, not %s"
+                           % (path, len(match), n, k))
+        return match[int(k) - 1]
     if len(match) != 1:
-        raise MapError("%s: %d records of cycle %d, expected 1 (@%d+ "
-                       "for the end of the run)"
-                       % (path, len(match), want, want))
+        raise MapError("%s: %d records of cycle %d, expected 1 (@%d:K "
+                       "picks one)" % (path, len(match), n, n))
     return match[0]
 
 
