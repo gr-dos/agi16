@@ -207,6 +207,27 @@ call run 104 /check /errout bad\parg
 call run 105 /check /errout bad\pstray
 rem --- the Questive pictures, with video
 call run 106 /cycles:3 /capture:RM.CAP /stats room
+rem --- incomplete coordinate groups, one of each kind
+call run 111 /check /errout bad\pcorny
+call run 112 /check /errout bad\pcornx
+call run 113 /check /errout bad\prel
+call run 114 /check /errout bad\pabs
+call run 115 /check /errout bad\pfillodd
+call run 116 /check /errout bad\pplot
+call run 117 /check /errout bad\psplat
+rem --- draw.pic changes the buffer; only show.pic changes the screen
+call run 118 /cycles:1 /capture:NS.CAP /dump:NS.DMP pnoshow
+call run 119 /cycles:1 /capture:SH.CAP /dump:SH.DMP pshow
+rem --- fills against an independent pixel-by-pixel search
+call run 120 /nogfx /cycles:1 /dump:F0.DMP frooms
+call run 121 /nogfx /cycles:1 /dump:F1.DMP fcomb
+call run 122 /nogfx /cycles:1 /dump:F2.DMP fisland
+call run 123 /nogfx /cycles:1 /dump:F3.DMP fsnake
+call run 124 /nogfx /cycles:1 /dump:F4.DMP fscreen
+call run 125 /nogfx /cycles:1 /dump:F5.DMP fapart
+call run 127 /nogfx /cycles:1 /dump:F7.DMP fturn
+rem --- the dump's variables, flags and cycle
+call run 126 /nogfx /cycles:3 /dump:ST.DMP state
 rem --- malformed input
 EOS
 step=50
@@ -814,6 +835,72 @@ expect 105 <<'EOS'
 logic 0: 6 bytes
 agi16: picture 0, offset 0x0000: a command was expected, not 0x05
 EOS
+# incomplete coordinate groups: the command's offset and kind
+for s in "111 F4 0x0002" "112 F5 0x0002" "113 F7 0x0002"; do
+    set -- $s
+    rc "$1" 2
+    expect "$1" <<EOS
+logic 0: 6 bytes
+agi16: picture 0, offset $3: command 0x$2 has an incomplete first point
+EOS
+done
+for s in "114 F6" "115 F8" "116 FA"; do
+    set -- $s
+    rc "$1" 2
+    expect "$1" <<EOS
+logic 0: 6 bytes
+agi16: picture 0, offset 0x0002: command 0x$2 ends with an incomplete point
+EOS
+done
+rc 117 2
+expect 117 <<'EOS'
+logic 0: 6 bytes
+agi16: picture 0, offset 0x0004: command FA ends with an incomplete texture and point
+EOS
+# picture 0 (plines) drawn and shown, then picture 1 (pfill) drawn: the
+# buffer, and so the dump, holds pfill; the screen still shows plines
+# until show.pic, as in pshow
+rc 118 0
+expect 118 < /dev/null
+map_check 118 pfill NS.DMP
+map_capture 118 plines NS.CAP
+rc 119 0
+expect 119 < /dev/null
+map_check 119 pfill SH.DMP
+map_capture 119 pfill SH.CAP
+
+# fill_check STEP CASE DUMP: the fills of a FILL_CASES picture against
+# scripts/check-fill's own breadth-first search
+fill_check() {
+    if out=$(python3 -I "$top/scripts/check-fill" "$2" "$work/$3" 2>&1); then
+        ok
+    else
+        not_ok "step $1: $out"
+    fi
+}
+n=0
+for case in frooms fcomb fisland fsnake fscreen fapart; do
+    rc $((120 + n)) 0
+    expect $((120 + n)) < /dev/null
+    fill_check $((120 + n)) $case F$n.DMP
+    n=$((n + 1))
+done
+# the corridors that turn back (each of the span fill's two look-back
+# branches is needed here)
+rc 127 0
+expect 127 < /dev/null
+fill_check 127 fturn F7.DMP
+
+# the state game after 3 cycles: exactly its variables and flags (f5,
+# set for the first cycle, is clear again)
+rc 126 0
+expect 126 < /dev/null
+if out=$(python3 -I "$top/scripts/check-dump" --state 3 2=1,7=128,50=77,254=3,255=255 0,7,8,15,16,200,255 "$work/ST.DMP" 2>&1); then
+    ok
+else
+    not_ok "step 126: $out"
+fi
+
 # a Questive picture drawn and shown: no oracle yet (a person reviews
 # it, docs/ARCHITECTURE.md, "Oracles"); it runs, and the machine is
 # restored

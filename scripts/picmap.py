@@ -72,8 +72,15 @@ def read_map(path):
     return vis, pri
 
 
+# The sections format 1 requires, and their lengths (src/debug.c). Other
+# tags are extensions, skipped by their lengths.
+REQUIRED = {"VIS ": W * H, "PRI ": W * H, "VARS": 256, "FLAG": 32}
+
+
 def read_dump(path):
-    """A dump's cycle and its sections, {tag: bytes}."""
+    """A dump's cycle and its sections, {tag: bytes}. A section may appear
+    only once, and the required ones must all be there, each with its
+    length."""
     data = open(path, "rb").read()
     if len(data) < 14 or data[:8] != b"AGI16DMP":
         raise MapError("%s: not a dump" % path)
@@ -89,16 +96,27 @@ def read_dump(path):
         n = int.from_bytes(data[pos + 4:pos + 8], "little")
         if pos + 8 + n > len(data):
             raise MapError("%s: section %r is cut off" % (path, tag))
+        if tag in sections:
+            raise MapError("%s: section %r appears twice" % (path, tag))
         sections[tag] = data[pos + 8:pos + 8 + n]
         pos += 8 + n
+    for tag, n in REQUIRED.items():
+        if tag not in sections:
+            raise MapError("%s: no %r section" % (path, tag))
+        if len(sections[tag]) != n:
+            raise MapError("%s: section %r has %d bytes, expected %d"
+                           % (path, tag, len(sections[tag]), n))
     return cycle, sections
 
 
 def dump_planes(path):
     cycle, s = read_dump(path)
-    planes = []
-    for tag in ("VIS ", "PRI "):
-        if len(s.get(tag, b"")) != W * H:
-            raise MapError("%s: no %r section of %d bytes" % (path, tag, W * H))
-        planes.append([list(s[tag][y * W:(y + 1) * W]) for y in range(H)])
-    return planes
+    return [[list(s[tag][y * W:(y + 1) * W]) for y in range(H)]
+            for tag in ("VIS ", "PRI ")]
+
+
+def dump_state(path):
+    """A dump's cycle, its 256 variables, and the set of flags set."""
+    cycle, s = read_dump(path)
+    flags = {n for n in range(256) if s["FLAG"][n // 8] >> (n % 8) & 1}
+    return cycle, list(s["VARS"]), flags

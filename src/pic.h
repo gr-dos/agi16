@@ -12,7 +12,11 @@
 
 /* Checks a picture that res_load has loaded: it ends with FF within the
    resource; every command is one of F0-FA; F0, F2 and F9 have their
-   argument byte (below F0). A failure is a data error. */
+   argument byte (below F0); the other commands' arguments are whole
+   groups: a corner (F4, F5) or relative line (F7) none or a whole first
+   point, a line (F6) or fill (F8) whole points, a plot (FA) whole points
+   or, after an F9 with the splatter bit, whole texture-and-point
+   triples. A failure is a data error. */
 void pic_scan(unsigned num, const unsigned char *res, unsigned len);
 
 /* draw.pic: clears the packed buffer to white with priority 4, then

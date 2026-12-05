@@ -104,6 +104,17 @@ of 4 AGI pixels in `x`, which is one EGA byte per plane (HARDWARE.md).
 Overlapping rectangles are merged. When there are more than 8, the whole
 game area is redrawn.
 
+**The buffer and the screen.** The packed buffer is the logical state,
+and what a dump records. The screen changes only where something is
+blitted. `draw.pic` changes the buffer alone; `show.pic` blits the whole
+game area. So after `draw.pic` without `show.pic`, a dump has the new
+picture while the screen still shows the old one (tests 118 and 119),
+and the end of a run blits only what is dirty, which `draw.pic` does not
+make. Once objects arrive, their dirty rectangles are blitted from the
+buffer, which would show pieces of a picture not yet shown; whether
+2.936 does the same is to be confirmed before `obj` relies on it. Text
+windows are drawn only to the screen (below).
+
 **Text windows.** A window, message box or menu is drawn only to video
 memory, over the game area, and its rectangle is recorded. While it is
 open, game-area blits are clipped against it. Closing it blits the
@@ -126,7 +137,7 @@ loads is checked then.
 | `VOL` entry | offset + 5 within the file; header `12 34`; volume byte matches; length ≤ `RES_MAX` (65,530) and within the file | load |
 | Logic | bytecode length ≤ resource; **a full scan of the bytecode**: every command known (COVERAGE.md), operands within the bytecode, every `if` / `else` / `goto` destination inside the bytecode, `or` and `not` well nested, `said` word counts within bounds; message table within the resource; every message NUL-terminated within the resource | load |
 | Logic, at run time | every argument by its letter in COVERAGE.md: a message (`m`) exists in the logic, an object (`o`) is below `OBJECT`'s animated object count, an inventory item (`i`) below its item count, a string (`s`) below 24, a controller (`c`) below 50; the logic, picture, view or sound a command loads exists; `call` depth ≤ 32 (2.936's real limit to be observed). A command agi16 does not implement yet is also an error (status 2, "... is not implemented yet") | when executed |
-| Picture | ends with `FF` within the resource; every command `F0`-`FA` (a byte below `F0` where a command belongs, or `FB`-`FE`, is an error); `F0`, `F2` and `F9` have their argument byte, below `F0`. Coordinates after a line or fill command may be any number, as NAGI reads them (an odd one is ignored; to be confirmed against 2.936) | load |
+| Picture | ends with `FF` within the resource; every command `F0`-`FA` (a byte below `F0` where a command belongs, or `FB`-`FE`, is an error); `F0`, `F2` and `F9` have their argument byte, below `F0`; every other command's arguments are whole groups: a corner (`F4`, `F5`) or relative line (`F7`) has none or a whole first point, a line (`F6`) or fill (`F8`) whole points, a plot (`FA`) whole points, or whole texture-and-point triples after an `F9` with the splatter bit. NAGI stops quietly at a partial group; agi16 rejects the picture instead, so that `/check` reports it (2.936's handling is to be confirmed) | load |
 | Picture, while drawing | coordinates are clamped to 159 × 167 as they are read, so nothing is written outside the buffer (NAGI's behaviour, to be confirmed against 2.936); the fill's fixed span stack (1,024 spans) running out is a data error | `draw.pic` |
 | View | loop and cel offsets within the resource; cel width 1-160 and height 1-168; each RLE row stays within the cel width and the resource; a mirrored cel's source loop exists | load |
 | Sound | the four voice offsets within the resource; every voice ends with `FF FF` within the resource | load |
@@ -260,8 +271,20 @@ bits) and the cycle (32 bits), then sections of a 4-character tag, a
 value a byte, row by row), `VARS` (256 bytes) and `FLAG` (32 bytes, flag
 n in bit n mod 8 of byte n / 8). The object and sound sections come with
 those modules; a reader skips sections it does not know.
-`scripts/picmap.py` reads dumps, and `scripts/check-dump` compares their
-planes with the hand-authored maps in `tests/expect/pics/`.
+`scripts/picmap.py` reads dumps strictly: each section once, and the four
+above all present with their lengths (`tests/host/dumps.sh`, run by
+`make check`, gives it bad dumps). `scripts/check-dump` compares their
+planes with the hand-authored maps in `tests/expect/pics/`, or checks
+the cycle, variables and flags (`--state`, against the `state` fixture).
+
+**Fills.** Besides the hand-authored maps, the `FILL_CASES` pictures of
+`scripts/make-fixtures` (rooms, a comb, islands, a winding corridor,
+walls to the screen's edges, corridors that turn back, separate boxes)
+are bounded by straight lines only, so `scripts/check-fill` can draw them
+without any line algorithm and predict each fill with a breadth-first
+search over single pixels, which shares nothing with agi16's span fill.
+Disabling either of the span fill's two look-back branches fails the
+turning corridors.
 
 A host script (`scripts/dump-diff`) compares two dumps section by
 section. Where they differ it reports coordinates or field names, not

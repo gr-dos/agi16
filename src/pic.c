@@ -48,9 +48,13 @@ static void pic_error(unsigned num, unsigned off)
     err_str(": ");
 }
 
+/* The pen mode bit (F9) that makes FA's groups three bytes */
+#define PEN_SPLATTER 0x20
+
 void pic_scan(unsigned num, const unsigned char *res, unsigned len)
 {
-    unsigned pos = 0;
+    unsigned pos = 0, start, n;
+    unsigned char pen = 0;              /* as pic_draw starts */
 
     while (pos < len) {
         unsigned char c = res[pos];
@@ -69,19 +73,48 @@ void pic_scan(unsigned num, const unsigned char *res, unsigned len)
             err_hex(c, 2);
             err_end(EXIT_DATA);
         }
-        pos++;
+        start = pos++;
         if (c == 0xF0 || c == 0xF2 || c == 0xF9) {
             if (pos >= len || res[pos] >= 0xF0) {
-                pic_error(num, pos - 1);
+                pic_error(num, start);
                 err_str("command ");
                 err_hex(c, 2);
                 err_str(" has no argument");
                 err_end(EXIT_DATA);
             }
+            if (c == 0xF9)
+                pen = res[pos];
             pos++;
-        } else if (c != 0xF1 && c != 0xF3) {
-            while (pos < len && res[pos] < 0xF0)
-                pos++;
+            continue;
+        }
+        if (c == 0xF1 || c == 0xF3)
+            continue;
+        /* F4-F8 and FA: their argument bytes, in whole groups. A corner
+           or a relative line starts with a point and goes on a byte at a
+           time; a line or a fill is points; FA is points, or texture and
+           point with a splattering pen. */
+        while (pos < len && res[pos] < 0xF0)
+            pos++;
+        n = pos - start - 1;
+        if ((c == 0xF4 || c == 0xF5 || c == 0xF7) && n == 1) {
+            pic_error(num, start);
+            err_str("command ");
+            err_hex(c, 2);
+            err_str(" has an incomplete first point");
+            err_end(EXIT_DATA);
+        }
+        if ((c == 0xF6 || c == 0xF8 || (c == 0xFA && !(pen & PEN_SPLATTER)))
+            && n % 2 != 0) {
+            pic_error(num, start);
+            err_str("command ");
+            err_hex(c, 2);
+            err_str(" ends with an incomplete point");
+            err_end(EXIT_DATA);
+        }
+        if (c == 0xFA && (pen & PEN_SPLATTER) && n % 3 != 0) {
+            pic_error(num, start);
+            err_str("command FA ends with an incomplete texture and point");
+            err_end(EXIT_DATA);
         }
     }
     pic_error(num, len);
@@ -322,8 +355,42 @@ static void fill_points(void)
         fill(x, y);
 }
 
-/* The circle pens (NAGI's bitmaps, a bit for every other screen pixel):
-   for size s, 2s + 1 rows of s + 1 pixels, bit 7 the leftmost. */
+/* The circle pens: for size s, 2s + 1 rows of s + 1 pixels, bit 7 the
+   leftmost. Derived from NAGI's circle_data (src/picture/pic_render.c,
+   revision 12665a3e4e6a), which holds each row in screen pixels: these
+   are its bits 15, 13, 11 ..., one for each AGI pixel, and size 5 leaves
+   out the unused 12th row. That data is used under NAGI's notice:
+
+   Copyright (c) 2001, 2001, 2002 Nick Sonneveld
+
+   All rights reserved.
+
+   Permission is hereby granted, free of charge, to any person obtaining a
+   copy of this software and associated documentation files (the
+   "Software"), to deal in the Software without restriction, including
+   without limitation the rights to use, copy, modify, merge, publish,
+   distribute, and/or sell copies of the Software, and to permit persons
+   to whom the Software is furnished to do so, provided that the above
+   copyright notice(s) and this permission notice appear in all copies of
+   the Software and that both the above copyright notice(s) and this
+   permission notice appear in supporting documentation.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+   OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+   OF THIRD PARTY RIGHTS. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+   HOLDERS INCLUDED IN THIS NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL
+   INDIRECT OR CONSEQUENTIAL DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING
+   FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+   NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION
+   WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+   Except as contained in this notice, the name of a copyright holder
+   shall not be used in advertising or otherwise to promote the sale, use
+   or other dealings in this Software without prior written authorization
+   of the copyright holder.
+
+   (Also in LICENSE-NAGI and docs/LICENSE-PROVENANCE.md.) */
 static const unsigned char circles[64] = {
     0x80,
     0xC0, 0xC0, 0xC0,
@@ -339,7 +406,6 @@ static const unsigned char circles[64] = {
 static const unsigned char circle_at[8] = { 0, 1, 4, 9, 16, 25, 36, 49 };
 
 #define PEN_RECT     0x10
-#define PEN_SPLATTER 0x20
 
 static void pen_at(unsigned char px, unsigned char py, unsigned char texture)
 {

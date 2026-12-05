@@ -14,7 +14,7 @@ this project, whose sources are on record here.
 |---|---|---|---|
 | [NAGI](https://github.com/sonneveld/nagi), Nick Sonneveld, 2001-2002 | X11 (MIT-style). `license.txt` says "Copyright (c) 2001, 2001, 2002 Nick Sonneveld". The notice must be kept in all copies and in supporting documentation, and his name may not be used in advertising. | Its README says: "created by disassembling the original AGI executable and writing equivalent C code". The disassembly was published as a separate package. | **Behavioural reference.** Read it to learn semantics, edge cases and data layouts, then write agi16's own code. Copy no code at milestone 1. If code is ever copied, keep the X11 notice in that file and in this document, and record the file and revision. |
 | [AGI Specs](https://agiwiki.sierrahelp.com/index.php/AGI_Specs) (Peter Kelly et al.; v3.0 by Claudio Matsuoka, 1999), AGIWiki | Documentation, with no code license. | Community reverse engineering. | **Primary specification.** Cite chapters in code comments. The command signatures in docs/COVERAGE.md were checked against v3.2 (the ScummVM wiki copy, Tables 6-1 and 6-2 and the Logic chapter). |
-| NAGI's picture code, read for `src/pic.c` | as NAGI above | as NAGI above | `src/picture/pic_render.c` and `src/picture/sbuf_util.c` at revision `12665a3e4e6a`, read in December 2026, for: clamping coordinates to 159 × 167 as they are read; the sloped-line stepping; a relative line's 8-bit wrap; the pen's placement, size and edge handling; the splatter pattern's shift register (seed `texture \| 1`, shift right, XOR `B8h`, draw when the low bits are `10`); which screen the fill tests. The circle pens are NAGI's bitmaps (the original's data, as the AGI Specs' diagrams show them) re-expressed as rows of AGI pixels; no code was copied. The fill algorithm is agi16's own. The AGI Specs' own chapter 7 page refuses automated fetching, so its tables were not compared directly. |
+| NAGI's picture code, read for `src/pic.c` | as NAGI above | as NAGI above | `src/picture/pic_render.c` and `src/picture/sbuf_util.c` at revision `12665a3e4e6a`, read in December 2026, for: clamping coordinates to 159 × 167 as they are read; the sloped-line stepping; a relative line's 8-bit wrap; the pen's placement, size and edge handling; the splatter pattern's shift register (seed `texture \| 1`, shift right, XOR `B8h`, draw when the low bits are `10`); which screen the fill tests. **Data copied:** the circle pen masks in `src/pic.c` are derived from NAGI's `circle_data` (every other bit of each row, size 5's unused 12th row left out), so they carry NAGI's X11 notice, in `src/pic.c`, in `LICENSE-NAGI` (attached to every release beside `agi16.exe`) and below. No code was copied. The fill algorithm is agi16's own. The AGI Specs' own chapter 7 page refuses automated fetching, so its tables were not compared directly. |
 | [`agicommands.pas`](http://www.agidev.com/articles/agispec/examples/logic/agicommands.pas) (Peter Kelly), part of the AGI Specs' distribution | Documentation example, with no code license. | A command and argument-type list from AGI Studio, "based on AGICODES.H". Not interpreter source. | Used, with the spec's prose, where the spec's command table is cut off or disagrees with itself (docs/COVERAGE.md lists each case). Facts about the format only; no code copied. |
 | [AGI Studio](https://agistudio.sourceforge.net/help/) help (format descriptions) | GPLv2 project. | Community. | Read for format descriptions only. Copy no code. |
 | [Sarien](https://sourceforge.net/projects/sarien/) | GPL (v2 per SourceForge). | Community, based on the specs. | **Not used.** The issue rules out a Sarien port, and its license does not fit. |
@@ -71,3 +71,41 @@ and do not implement the parts of agi16 that it covers.
 - [ ] No code from Sierra, Sarien, ScummVM or decompiled sources.
 - [ ] No Sierra interpreter or game data in the repository, the CI caches
       or the release archives.
+
+## NAGI's notice
+
+Data derived from NAGI is used in `src/pic.c` (above). NAGI's notice,
+from its `license.txt`:
+
+```
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright (c) 2001, 2001, 2002 Nick Sonneveld
+
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, and/or sell copies of the Software, and to permit persons
+to whom the Software is furnished to do so, provided that the above
+copyright notice(s) and this permission notice appear in all copies of
+the Software and that both the above copyright notice(s) and this
+permission notice appear in supporting documentation.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF THIRD PARTY RIGHTS. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+HOLDERS INCLUDED IN THIS NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL
+INDIRECT OR CONSEQUENTIAL DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING
+FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION
+WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder
+shall not be used in advertising or otherwise to promote the sale, use
+or other dealings in this Software without prior written authorization
+of the copyright holder.
+```

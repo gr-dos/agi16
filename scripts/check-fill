@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Check agi16's fills against a pixel-by-pixel search of our own.
+
+usage: scripts/check-fill CASE DUMP
+
+CASE is a name in scripts/make-fixtures' FILL_CASES: pictures of
+straight lines and fills only. This script draws the lines itself (every
+pixel from one end to the other, so no line algorithm is involved), and
+does each fill as a breadth-first search over single pixels: from the
+point, every 4-connected pixel that is white in the visual plane when
+visual drawing is on, else red in the priority plane when priority
+drawing is on, takes the colours being drawn; nothing happens if the
+colour is the one searched for, or if neither screen is on (the rule in
+src/pic.c). It shares nothing with agi16's span fill. Then it compares
+both planes with DUMP, written by agi16's /dump after drawing the case.
+
+Exits 0 if they match, 1 with up to 10 differences if not.
+This is a host-side test tool. It is not part of agi16.exe.
+"""
+
+import collections
+import importlib.machinery
+import importlib.util
+import os
+import sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import picmap  # noqa: E402
+
+W, H = picmap.W, picmap.H
+
+
+def load_make_fixtures():
+    path = os.path.join(HERE, "make-fixtures")
+    loader = importlib.machinery.SourceFileLoader("make_fixtures", path)
+    spec = importlib.util.spec_from_loader("make_fixtures", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def expected(ops):
+    vis = [[15] * W for _ in range(H)]
+    pri = [[4] * W for _ in range(H)]
+    on_vis = on_pri = False
+    cv, cp = 15, 4
+
+    def put(x, y):
+        if on_vis:
+            vis[y][x] = cv
+        if on_pri:
+            pri[y][x] = cp
+
+    for op in ops:
+        if op[0] == "vis":
+            on_vis, cv = True, op[1]
+        elif op[0] == "visoff":
+            on_vis = False
+        elif op[0] == "pri":
+            on_pri, cp = True, op[1]
+        elif op[0] == "prioff":
+            on_pri = False
+        elif op[0] == "line":
+            x0, y0, x1, y1 = op[1:]
+            for y in range(min(y0, y1), max(y0, y1) + 1):
+                for x in range(min(x0, x1), max(x0, x1) + 1):
+                    put(x, y)
+        elif op[0] == "fill":
+            if on_vis:
+                plane, target, colour = vis, 15, cv
+            elif on_pri:
+                plane, target, colour = pri, 4, cp
+            else:
+                continue
+            if colour == target or plane[op[2]][op[1]] != target:
+                continue
+            seen = {(op[1], op[2])}
+            queue = collections.deque(seen)
+            while queue:
+                x, y = queue.popleft()
+                for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                    if (0 <= nx < W and 0 <= ny < H and (nx, ny) not in seen
+                            and plane[ny][nx] == target):
+                        seen.add((nx, ny))
+                        queue.append((nx, ny))
+            for x, y in seen:
+                put(x, y)
+    return vis, pri
+
+
+def main():
+    if len(sys.argv) != 3:
+        sys.stderr.write(__doc__)
+        sys.exit(2)
+    cases = load_make_fixtures().FILL_CASES
+    if sys.argv[1] not in cases:
+        print("no fill case %s" % sys.argv[1])
+        sys.exit(1)
+    want = expected(cases[sys.argv[1]])
+    try:
+        got = picmap.dump_planes(sys.argv[2])
+    except (picmap.MapError, OSError) as e:
+        print(e)
+        sys.exit(1)
+    diffs = []
+    for name, g, w in zip(("visual", "priority"), got, want):
+        for y in range(H):
+            for x in range(W):
+                if g[y][x] != w[y][x]:
+                    diffs.append("%s (%d,%d): %d, expected %d"
+                                 % (name, x, y, g[y][x], w[y][x]))
+    for d in diffs[:10]:
+        print(d)
+    if len(diffs) > 10:
+        print("... %d differences in all" % len(diffs))
+    sys.exit(1 if diffs else 0)
+
+
+main()

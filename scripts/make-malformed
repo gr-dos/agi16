@@ -271,6 +271,15 @@ PIC_CASES = [
     ("punk", b"\xf0\x01\xfb\x00\xff"),                   # command FB
     ("parg", b"\xf6\x00\x00\xf0\xff"),                   # F0, no colour
     ("pstray", b"\x05\xf0\x01\xff"),                      # an argument first
+    # incomplete coordinate groups, one of each kind
+    ("pcorny", b"\xf0\x01\xf4\x0a\xff"),                  # F4, x only
+    ("pcornx", b"\xf0\x01\xf5\x0a\xff"),                  # F5, x only
+    ("prel", b"\xf0\x01\xf7\x0a\xff"),                    # F7, x only
+    ("pabs", b"\xf0\x01\xf6\x0a\x0a\x14\xff"),            # F6, 3 bytes
+    ("pfillodd", b"\xf0\x01\xf8\x0a\x0a\x14\xff"),        # F8, 3 bytes
+    ("pplot", b"\xf0\x01\xfa\x0a\x0a\x14\xff"),           # FA solid, 3
+    ("psplat", b"\xf0\x01\xf9\x20\xfa\x10\x0a\x0a\x10\x14\xff"),
+                                                    # FA splatter, 5 bytes
 ]
 
 

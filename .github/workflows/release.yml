@@ -60,7 +60,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          gh release create "v$VERSION" agi16.exe \
+          gh release create "v$VERSION" agi16.exe LICENSE LICENSE-NAGI \
             --target "$GITHUB_SHA" \
             --title "v$VERSION" \
             --generate-notes
