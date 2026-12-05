@@ -310,6 +310,10 @@ VIEW_CASES = [
     ("vmirror", CEL10 + b"\x01\x01\x90\x00"),          # from loop 1
     ("vrowend", CEL10 + b"\x01\x01\x00\x11"),          # no 00
     ("vwide", CEL10 + b"\x02\x01\x00\x13\x00"),        # 3 in 2 wide
+    # a loop at 5, in its own loop table
+    ("vloophdr", b"\x00\x00\x01\x00\x00\x05\x00" + b"\x01\x03\x00"
+                 + b"\x01\x01\x00\x00"),
+    ("vcelhdr", LOOP7 + b"\x01\x01\x00" + b"\x01\x01\x00\x00"),  # cel at 8
 ]
 
 

@@ -30,7 +30,8 @@
 
 /* Checks a view that res_load has loaded: at least one loop, each with
    at least one cel; every loop and cel offset, and each cel's 3-byte
-   header, within the resource; each cel 1-160 wide and 1-168 high; each
+   header, within the resource, a loop past the header and loop table,
+   and a cel past its loop's cel table (loops and cels may be shared); each cel 1-160 wide and 1-168 high; each
    row's runs within the cel's width, and its 00 within the resource; a
    mirrored cel's loop one the view has. A failure is a data error. */
 void view_scan(unsigned num, const unsigned char *res, unsigned len);

@@ -93,6 +93,23 @@ priority unchanged.
   with conflicting priorities is to be confirmed with a fixture, and
   agi16 will match it.
 
+**Room changes.** `new.room` forgets the objects without erasing them;
+the lists keep the old room's saved backgrounds until their next erase
+(usually the new room's `draw.pic`), which is their last use, and then
+free them, so save areas sized for one room's large cels do not stay
+for the rest of the game (test 166). Within a room each slot's save area
+is reused, growing only for a larger cel.
+
+**Tested overlaps** (`olayers`, tests 146 and 147): an object drawn over
+another from below, both writing priority; separating them restores the
+picture under the upper one, which a reversed erase order would not
+(the lower object's next cel leaves that pixel transparent); a loop
+change that changes the cel's size; repeated drawing over a signal line,
+whose 2 survives. Two overlapping objects on the same row (the
+object-number order) cannot be set up with the milestone's commands,
+since placing or moving one onto the other's row is a contact; that
+fixture waits for `ignore.objs` or `reposition.to`.
+
 **Picture changes.** `draw.pic`, `overlay.pic` and `add.to.pic` first
 erase every object (both lists, in reverse order), then change the
 buffer, then redraw the objects. No saved background ever holds bytes
@@ -125,10 +142,12 @@ game area. So after `draw.pic` without `show.pic`, a dump has the new
 picture while the screen still shows the old one (tests 118 and 119),
 and the end of a run blits only what is dirty, which `draw.pic` does not
 make. Object changes are not marked for the screen either, from
-`draw.pic` until `show.pic` (NAGI), so a picture not yet shown never
-shows through around a moving object: test 140 has ego walking on after
-an unshown `draw.pic`, and the screen keeps the old picture with ego
-where it last was. Text windows are drawn only to the screen (below).
+`draw.pic` until `show.pic` (NAGI), and `draw.pic` forgets the marks
+already made in the cycle, so a picture not yet shown never shows
+through around an object: test 140 has ego walking on after an unshown
+`draw.pic`, and the screen keeps the old picture with ego where it last
+was; test 148 draws ego after `show.pic` and then an unshown picture in
+the same cycle, and the screen keeps the old picture without ego. Text windows are drawn only to the screen (below).
 
 **Text windows.** A window, message box or menu is drawn only to video
 memory, over the game area, and its rectangle is recorded. While it is
@@ -154,8 +173,8 @@ loads is checked then.
 | Logic, at run time | every argument by its letter in COVERAGE.md: a message (`m`) exists in the logic, an object (`o`) is below `OBJECT`'s animated object count, an inventory item (`i`) below its item count, a string (`s`) below 24, a controller (`c`) below 50; the logic, picture, view or sound a command loads exists; `call` depth ≤ 32 (2.936's real limit to be observed). A command agi16 does not implement yet is also an error (status 2, "... is not implemented yet") | when executed |
 | Picture | ends with `FF` within the resource; every command `F0`-`FA` (a byte below `F0` where a command belongs, or `FB`-`FE`, is an error); `F0`, `F2` and `F9` have their argument byte, below `F0`; every other command's arguments are whole groups: a corner (`F4`, `F5`) or relative line (`F7`) has none or a whole first point, a line (`F6`) or fill (`F8`) whole points, a plot (`FA`) whole points, or whole texture-and-point triples after an `F9` with the splatter bit. NAGI stops quietly at a partial group; agi16 rejects the picture instead, so that `/check` reports it (2.936's handling is to be confirmed) | load |
 | Picture, while drawing | coordinates are clamped to 159 × 167 as they are read, so nothing is written outside the buffer (NAGI's behaviour, to be confirmed against 2.936); the fill's fixed span stack (1,024 spans) running out is a data error | `draw.pic` |
-| View | at least one loop, each with at least one cel; loop and cel offsets, and each cel's 3-byte header, within the resource; cel width 1-160 and height 1-168; each RLE row stays within the cel width and ends with `00` within the resource; a mirrored cel's source loop exists | load |
-| Objects, at run time | `set.view` of a view that is loaded; `draw` of an object with a view; `v6` (ego's direction) 0-8; an object being placed finds somewhere it can stand (2.936 would search for ever; agi16 stops once its search has passed the whole screen). Positions outside the screen are clipped when drawn, never written outside the buffer | when executed |
+| View | at least one loop, each with at least one cel; loop and cel offsets, and each cel's 3-byte header, within the resource; a loop past the header and loop table, and a cel past its own loop's cel table (loops sharing a cel table, and cels shared between tables, are allowed); cel width 1-160 and height 1-168; each RLE row stays within the cel width and ends with `00` within the resource; a mirrored cel's source loop exists | load |
+| Objects, at run time | `set.view` of a view that is loaded; `draw` of an object with a view; `v6` (ego's direction) 0-8; an object being placed finds somewhere it can stand (2.936 would search for ever; agi16 stops once its spiral has passed every place inside the screen and below the horizon, sized from where the object started, which may be up to 255 in x and y: test 145 starts at (255,255) and finds the one place, at (0,100)). Positions outside the screen are clipped when drawn, never written outside the buffer | when executed |
 | Sound | the four voice offsets within the resource; every voice ends with `FF FF` within the resource | load |
 | `OBJECT` | the item table within the file; every name in the name area (not the item table) and NUL-terminated within the file | start-up |
 | `WORDS.TOK` | every word decoded: within the file, at most 64 characters, starting with a letter, sharing no more characters than the word before; each letter's offset is the start of that letter's first word, the letters in order | start-up |
@@ -228,7 +247,7 @@ agi16 has test-only switches that produce explicit, documented outputs.
 | `/dump:FILE` | the logical dump file. Written at the end of the run (`quit` or `/cycles`), and at each `dump` line of the key script (when `/keys` arrives) |
 | `/capture:FILE` | the framebuffer capture file. Written at each `capture` line (when `/keys` arrives), and at the end of the run (`quit` or `/cycles`), after the last blit and before the mode is restored |
 | `/fast` | ignore `v10` and run cycles back to back; the sound and timer still run |
-| `/stats` | at the end of a run, after the machine is restored, print the cycles run, the most picture fill spans pending at once (counted from after the start-up: the timer, and the mode set; each end of the interval is one interrupts-off snapshot of both clocks), the timer ticks and the BIOS ticks that passed, so the tests can check the 60 Hz rate and the BIOS chaining |
+| `/stats` | at the end of a run, after the machine is restored, print the cycles run, the timer ticks and the BIOS ticks that passed (counted from after the start-up: the timer, and the mode set; each end of the interval is one interrupts-off snapshot of both clocks), so the tests can check the 60 Hz rate and the BIOS chaining; then the most picture fill spans pending at once, and the heap in use at the end |
 | `/nogfx` | run without setting a video mode (core-only tests). Without it, agi16 needs an EGA and runs the same loop in mode 0Dh. So far that is the logic interpreter, the timer and the display: logic 0 once per cycle, each cycle `v10` twentieths of a second after the last, `quit` at once with no prompt. Pictures and objects are drawn into the packed buffer either way (`/dump` shows them), and shown only with video. Until their modules are written, the milestone 1 commands for text, input and sound are traced as `[pending]` and otherwise skipped, with or without video |
 | `/trace` | print each logic command as it runs (below) |
 | `/check` | load every resource in the directory files, with all the load-time checks, list each with its length, then the `OBJECT` and `WORDS.TOK` counts and the peak heap use, and exit. It sets no video mode, so it needs no EGA |

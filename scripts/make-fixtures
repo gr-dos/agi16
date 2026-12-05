@@ -32,7 +32,7 @@ docs/COVERAGE.md.
     state   logic 0 sets known variables and flags, across byte and bit
             boundaries, for the dump's VARS and FLAG sections
     oright, oleft, oup, odown, oplace, ocontrol, opri, ohide, ocontact,
-    oroom, onoshow
+    oroom, onoshow, onoshow2, ofar, olayers, obig, osmall
             ego (and in oplace and ocontact another object) with
             TEST_VIEW on small pictures, moved by setting v6 (OBJ_GAMES);
             the expected positions, edges, flags and pixels are worked
@@ -326,6 +326,19 @@ TEST_VIEW = view([[TEST_CEL0, TEST_CEL1], 0,
                   [cel(4, 3, [[(6, 4)]] * 3)],
                   [cel(4, 3, [[(13, 4)]] * 3)]])
 
+# A second view, for olayers: loop 0's cels as TEST_VIEW's, except that
+# cel 1's last row is ". . 12 12" (so its pixel at x + 1 is transparent,
+# where cel 0's is drawn); loop 2 (down) one 6 x 5 cel all colour 6;
+# loop 3 (up) one 2 x 2 cel all 13. The loops' sizes differ.
+TEST_VIEW2 = view([[TEST_CEL0,
+                    cel(4, 3, [[(9, 1), (10, 1)], [(11, 4)],
+                               [(0, 2), (12, 2)]], mirror_of=0)], 0,
+                   [cel(6, 5, [[(6, 6)]] * 5)],
+                   [cel(2, 2, [[(13, 2)]] * 2)]])
+# A large view, for obig: one 100 x 100 cel, all colour 2
+VIEW_BIG = view([[cel(100, 100, [[(2, 15)] * 6 + [(2, 10)]] * 100)]])
+OBJ_VIEWS = [TEST_VIEW, TEST_VIEW2, VIEW_BIG]
+
 
 def load_view(n):
     return bytes([0x1E, n])
@@ -363,16 +376,23 @@ def timeline(steps):
     return code + IF(isset(5), set_flag(101) + steps.get(1, b""))
 
 
-def place(o, x, y):
-    """An object with TEST_VIEW (view 0) at (x, y), drawn."""
-    return animate_obj(o) + set_view(o, 0) + position(o, x, y) + draw(o)
+def place(o, x, y, v=0):
+    """An object with view v (OBJ_VIEWS) at (x, y), drawn."""
+    return animate_obj(o) + set_view(o, v) + position(o, x, y) + draw(o)
 
 
-def room(pic, *objs, show=True):
-    code = assignn(30, pic) + load_pic(30) + draw_pic(30) + load_view(0)
+def room(pic, *objs, show=True, view=0):
+    code = assignn(30, pic) + load_pic(30) + draw_pic(30) + load_view(view)
     for o in objs:
-        code += place(*o)
+        code += place(*o, view)
     return code + (SHOW_PIC if show else b"")
+
+
+def room_change(first):
+    """oheap's logic: room 0 is first; cycle 2 goes to room 1, which
+    draws ego with TEST_VIEW at (20,100)."""
+    return (IF(equaln(0, 0), timeline({1: first, 2: new_room(1)}))
+            + IF(AND(equaln(0, 1), isset(5)), room(0, (0, 20, 100))))
 
 
 # The object tests' pictures (priority only, unless said)
@@ -393,6 +413,13 @@ OPIC_PRI = bytes([0xF2, 14, 0xF6, 40, 90, 40, 110, 0xF6, 41, 90, 41, 110,
                   0xFF])
 # the visual screen filled blue
 OPIC_BLUE = bytes([0xF0, 1, 0xF8, 0, 0, 0xFF])
+# the whole priority screen 0 (walls), but for row 100, x 0-3
+OPIC_NICHE = bytes([0xF2, 0, 0xF8, 0, 0, 0xF2, 4, 0xF6, 0, 100, 3, 100,
+                    0xFF])
+# a visual line of colour 4 along row 99, x 25-45; a signal line (2) at
+# x 33, rows 90-110
+OPIC_LAYERS = bytes([0xF0, 4, 0xF6, 25, 99, 45, 99, 0xF1,
+                     0xF2, 2, 0xF6, 33, 90, 33, 110, 0xFF])
 
 OBJ_GAMES = {
     # right from (20,100) into the wall at x 60
@@ -432,6 +459,26 @@ OBJ_GAMES = {
                  + IF(equaln(2, 2), new_room(1)))
               + IF(AND(equaln(0, 1), isset(5)),
                    room(0) + animate_obj(0) + set_view(0, 0) + draw(0))),
+    # ego positioned at (255,255), far off the screen; the only place it
+    # can stand is (0,100), nearer the other edge
+    "ofar": ([OPIC_NICHE], timeline({1: room(0, (0, 255, 255))})),
+    # object 1 standing at (30,100); ego (view 1) up from (31,110) until
+    # it overlaps object 1 from below, then (cycle 15) down again, across
+    # the signal line
+    "olayers": ([OPIC_LAYERS],
+                timeline({1: room(0, (1, 30, 100), (0, 31, 110), view=1)
+                          + assignn(6, 1),
+                          15: assignn(6, 5)})),
+    # a 100 x 100 object in room 0, then room 1 with a 4 x 3 one; osmall
+    # the same with a 4 x 3 one in room 0. Their heap use in room 1 must
+    # be the same.
+    "obig": ([OPIC_BLANK], room_change(room(0, (0, 10, 150), view=2))),
+    "osmall": ([OPIC_BLANK], room_change(room(0, (0, 10, 150)))),
+    # in one cycle: picture 0 shown, ego drawn (marking the screen),
+    # picture 1 (blue) drawn and not shown
+    "onoshow2": ([OPIC_BLANK, OPIC_BLUE],
+                 timeline({1: room(0) + place(0, 20, 100) + assignn(31, 1)
+                           + load_pic(31) + draw_pic(31)})),
     # picture 0 shown with ego walking right from (20,100); in cycle 5,
     # picture 1 (blue) drawn and never shown
     "onoshow": ([OPIC_BLANK, OPIC_BLUE],
@@ -573,7 +620,7 @@ def main():
     for name, (pics, code) in OBJ_GAMES.items():
         # logic 1 (empty) for oroom's new.room(1)
         game(os.path.join(out, name), [logic(code + RETURN), logic(RETURN)],
-             words_tok([]), pics, [TEST_VIEW])
+             words_tok([]), pics, OBJ_VIEWS)
     for name, pic in (("plines", PIC_LINES), ("pfill", PIC_FILL),
                       ("ppens", PIC_PENS)):
         game(os.path.join(out, name), [logic(SHOW_PICTURE_0)],

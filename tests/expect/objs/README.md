@@ -16,10 +16,14 @@ colour 0 ("." below):
 Loop 1 shows loop 0's cels flipped; loop 2 is all colour 6, loop 3 all
 13. An object at (x, y) covers x to x + 3 and y − 2 to y.
 
+`olayers` uses `TEST_VIEW2` (view 1): loop 0 as above but cel 1's last
+row is `. . 12 12`; loop 2 one 6 × 5 cel of colour 6; loop 3 one 2 × 2
+cel of colour 13.
+
 Rules the arithmetic uses:
 
 - The priority band of row y is 4 above row 48, then 5 + (y − 48) / 12:
-  9 for rows 96-107, 12 for 132-143, 14 for 156-167.
+  9 for rows 96-107, 10 for 108-119, 12 for 132-143, 14 for 156-167.
 - A cel pixel over priority 3 or more is drawn if the object's priority
   is at least the picture's there, and writes the object's priority. Over
   a control value (0-2), the first value below it in the column that is

@@ -50,16 +50,21 @@ void view_scan(unsigned num, const unsigned char *res, unsigned len)
 
         if (lo >= len)
             view_fail(5 + 2 * l, "loop offset past the end, loop ", l);
+        if (lo < 5 + 2 * loops)
+            view_fail(5 + 2 * l, "loop offset into the header, loop ", l);
         cels = res[lo];
         if (cels == 0)
             view_fail(lo, "no cels in loop ", l);
         if ((unsigned long)lo + 1 + 2 * cels > len)
             view_fail(lo, "the cel table is cut off, loop ", l);
         for (c = 0; c < cels; c++) {
-            unsigned long co = (unsigned long)lo
-                               + VIEW_W16(res + lo + 1 + 2 * c);
+            unsigned rel = VIEW_W16(res + lo + 1 + 2 * c);
+            unsigned long co = (unsigned long)lo + rel;
             unsigned p, w, h, row;
 
+            if (rel < 1 + 2 * cels)
+                view_fail(lo + 1 + 2 * c,
+                          "cel offset into its loop's table, cel ", c);
             if (co + 3 > len)
                 view_fail(lo + 1 + 2 * c, "cel offset past the end, cel ",
                           c);

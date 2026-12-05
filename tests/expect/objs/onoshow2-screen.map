@@ -1,0 +1,3 @@
+# the screen: white, without ego. Drawing ego marked its rectangle, but
+# draw.pic forgot the marks, so neither ego nor the blue reached it
+fill 15 4

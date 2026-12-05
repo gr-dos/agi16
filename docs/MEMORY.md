@@ -75,7 +75,7 @@ temporary allocations, and the resource heap.
 | Interpreter state: 256 variables, 256 flags, 24 strings × 40, controllers, key map | ~1,500 | |
 | The 4 `*DIR` tables, as read | ≤ 3,072 | at most 256 × 3 bytes each |
 | Flood-fill span stack | 4,096 | fixed size: 1,024 spans of 4 bytes. It never grows. **Overflow is a data error** ("the fill's span stack (1024 entries) is full"), not a fallback to rescanning as first planned: a correct rescan must know which pixels this fill painted, which takes a 3,360-byte bitmap. The Questive pictures peak at 7 spans (`/stats`), and 2.936's own fill stack is 2,560 bytes of 7-byte entries, about 365, by NAGI's account. `/fault:spans:N` tests the error |
-| Animated object table and draw lists | count × ~64 | the count comes from `OBJECT`: 16 in the fixtures (about 1,000); from the heap. Each draw list slot keeps its save area and reuses it, growing it only for a larger cel, so moving objects do not allocate every cycle |
+| Animated object table and draw lists | count × ~64 | the count comes from `OBJECT`: 16 in the fixtures (about 1,000); from the heap. Each draw list slot keeps its save area and reuses it within a room, growing it only for a larger cel, so moving objects do not allocate every cycle; after `new.room` they are freed once the old room's saved bytes have been put back |
 | Logic call stack and parser scratch | ~512 | the call depth limit is in ARCHITECTURE.md |
 | Cel row buffer | 160 | one decoded row of a cel, for drawing mirrored cels |
 | Text: message formatting buffer | ~1,024 | `%` substitutions, wrapping |

@@ -603,6 +603,8 @@ static void finish(void)
         out_uint(bios);
         out_str("\nfill spans: ");
         out_uint(pic_spans_peak);
+        out_str("\nheap in use: ");
+        out_uint(heap_used);
         out_str("\n");
     }
     exit(EXIT_OK);
@@ -699,7 +701,8 @@ static int run(unsigned num, unsigned depth)
 
             /* The objects are erased first and drawn again after
                (ARCHITECTURE.md, "Picture changes"); until show.pic,
-               nothing reaches the screen. */
+               nothing reaches the screen, not even changes marked
+               earlier in this cycle. */
             if (pictures[n].p == NULL) {
                 logic_error(num, off);
                 err_str("draw.pic: picture ");
@@ -708,6 +711,7 @@ static int run(unsigned num, unsigned depth)
                 err_end(EXIT_DATA);
             }
             obj_pic_shown = 0;
+            gfx_dirty_clear();
             obj_erase_all();
             pic_draw(n, pictures[n].p);
             obj_draw_all();

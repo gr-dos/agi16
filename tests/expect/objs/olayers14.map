@@ -1,0 +1,16 @@
+# a visual line (4) along row 99, x 25-45; a signal line (2) at x 33,
+# rows 90-110. Object 1 (view 1, loop 0) standing at (30,100); ego (view
+# 1) up from (31,110) in loop 3 (2 x 2, all 13). Ego reaches y 101 after
+# cycle 10; the step to 100 would put it on object 1's row: contact. After
+# cycle 14: object 1 cel 0, drawn first (y 100), then ego (y 101) over it
+fill 15 4
+h 99 25 45 4 -
+v 33 90 110 - 2
+# object 1, cel 0, priority 9; (33,99) is on the signal line: stays 2
+px 30 98 1 9
+px 31 98 2 9
+h 99 30 32 3 9
+px 33 99 3 2
+# ego over object 1's last row: object 1 wrote 9 there, ego's 9 is not
+# less, so ego is drawn
+rect 31 100 32 101 13 9

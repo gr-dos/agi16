@@ -1,0 +1,17 @@
+# as olayers14; from cycle 15 ego goes down in loop 2 (6 x 5, all 6):
+# y 108 after cycle 21, priority 10, rows 104-108 over the signal line
+# (whose 2 stays). Object 1 shows cel 1, whose last row is ". . 12 12":
+# (31,100), where ego was, is the picture again (erased in the right
+# order), and (30,100) too
+fill 15 4
+h 99 25 45 4 -
+v 33 90 110 - 2
+px 30 98 9 9
+px 31 98 10 9
+h 99 30 32 11 9
+px 33 99 11 2
+px 32 100 12 9
+px 33 100 12 2
+rect 31 104 32 108 6 10
+v 33 104 108 6 2
+rect 34 104 36 108 6 10

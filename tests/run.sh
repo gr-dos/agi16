@@ -78,7 +78,7 @@ runfail="rdeep rmsg rnoimp rnolog robj rhas"
 # Views that fail the load-time check, from step 150, and object games
 # that fail when run, from 170.
 badviews="vshort vnoloop vlooptab vloopoff vnocel vceltab vceloff vwidth0
-vwidth vheight0 vheight vmirror vrowend vwide"
+vwidth vheight0 vheight vmirror vrowend vwide vloophdr vcelhdr"
 objfail="rnoview rdrawnov rdir rnowhere"
 
 cat > rc.bat <<'EOS'
@@ -248,6 +248,12 @@ call run 139 /nogfx /cycles:12 /dump:O9.DMP oroom
 call run 140 /cycles:8 /capture:ON.CAP /dump:ON.DMP onoshow
 call run 141 /cycles:3 /capture:EG.CAP /dump:EG.DMP ego
 call run 142 /nogfx /cycles:2 /dump:OH.DMP ohide
+call run 145 /nogfx /cycles:1 /dump:OF.DMP ofar
+call run 146 /nogfx /cycles:14 /dump:OL1.DMP olayers
+call run 147 /cycles:21 /capture:OL2.CAP /dump:OL2.DMP olayers
+call run 148 /cycles:1 /capture:ON2.CAP /dump:ON2.DMP onoshow2
+call run 166 /nogfx /cycles:4 /stats obig
+call run 167 /nogfx /cycles:4 /stats osmall
 rem --- malformed input
 EOS
 step=50
@@ -957,7 +963,8 @@ obj_expect() {
 for s in "130 oright O0" "131 oleft O1" "132 oup O2" "133 odown O3" \
          "134 oplace O4" "135 ocontrol8 O5" "136 ocontrol40 O6" \
          "137 opri O7" "138 ocontact O8" "139 oroom O9" "142 ohide OH" \
-         "143 oright MO"; do
+         "143 oright MO" "145 ofar OF" "146 olayers14 OL1" \
+         "147 olayers21 OL2"; do
     set -- $s
     rc "$1" 0
     expect "$1" < /dev/null
@@ -975,6 +982,26 @@ obj_expect 137 O7.DMP o0.x=39 f3=1 f1=0
 obj_expect 142 OH.DMP o0.x=39 f1=1
 obj_expect 138 O8.DMP o0.x=55 o0.y=100 o1.x=60 o1.y=100
 obj_expect 139 O9.DMP v0=1 v1=0 v2=0 o0.x=3 o0.y=100
+obj_expect 145 OF.DMP o0.x=0 o0.y=100
+obj_expect 146 OL1.DMP o0.x=31 o0.y=101 o0.loop=3 o1.x=30 o1.y=100 o1.cel=0
+obj_expect 147 OL2.DMP o0.x=31 o0.y=108 o0.loop=2 o0.pri=10 o1.cel=1
+map_capture 147 objs/olayers21 OL2.CAP
+# draw.pic in the same cycle as a marked change: the marks are forgotten
+rc 148 0
+expect 148 < /dev/null
+map_check 148 objs/onoshow2-dump ON2.DMP
+map_capture 148 objs/onoshow2-screen ON2.CAP
+# a 100 x 100 object's save area is freed after new.room: in room 1 the
+# heap holds the same in obig as in osmall
+rc 166 0
+rc 167 0
+hb=$(tr -d '\r' < O166.TXT | sed -n 's/^heap in use: //p')
+hs=$(tr -d '\r' < O167.TXT | sed -n 's/^heap in use: //p')
+if [ -n "$hb" ] && [ "$hb" = "$hs" ]; then
+    ok
+else
+    not_ok "step 166: heap in use ${hb:-?} after the big object's room, ${hs:-?} after the small one's"
+fi
 # with video: the mirrored cel on the screen, on SVGA and the EGA 8086
 map_capture 131 objs/oleft O1.CAP
 rc 144 0
@@ -1009,6 +1036,8 @@ view_message() {
     vmirror)  echo 'offset 0x000C: mirrored from a loop the view lacks: 1' ;;
     vrowend)  echo 'offset 0x000E: a cel row has no end (00), row 0' ;;
     vwide)    echo 'offset 0x000D: a cel row is wider than the cel, row 0' ;;
+    vloophdr) echo 'offset 0x0005: loop offset into the header, loop 0' ;;
+    vcelhdr)  echo "offset 0x0008: cel offset into its loop's table, cel 0" ;;
     esac
 }
 step=150

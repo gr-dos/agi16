@@ -50,6 +50,10 @@ void gfx_restore(void);
 void gfx_dirty(unsigned x, unsigned y, unsigned w, unsigned h);
 void gfx_dirty_all(void);
 
+/* Forgets the dirty rectangles without copying them: what they cover is
+   no longer to reach the screen (draw.pic, until show.pic). */
+void gfx_dirty_clear(void);
+
 /* Copies the dirty rectangles from the packed buffer to the screen; with
    no display (/nogfx), only forgets them. */
 void gfx_flush(void);

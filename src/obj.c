@@ -12,8 +12,9 @@
  * objects are in one of two lists, updating or stationary, each drawn in
  * order of y (then object number) and erased in reverse. Each entry
  * keeps the bytes of the packed buffer under the cel, which erasing puts
- * back; its save area is kept and reused, and grows when a cel needs
- * more.
+ * back; its save area is kept and reused within a room, and grows when a
+ * cel needs more. After new.room each list's save areas are freed at its
+ * next erase, which is the last use of the old room's saved bytes.
  */
 
 #include <string.h>
@@ -59,6 +60,9 @@ static struct obj *objs;
 static unsigned nobjs;
 static struct entry *lists[2];
 static unsigned nlist[2];
+/* Set by new.room: the list's save areas, sized for the old room, are
+   freed after its next erase, once nothing in them is needed */
+static unsigned char shrink[2];
 static unsigned char horizon = HORIZON_START;
 
 int obj_pic_shown;
@@ -204,17 +208,33 @@ static int can_stand(struct obj *v)
 /* Moves an object that cannot stand where it is to a place it can: a
    square spiral of single-pixel steps, one left, one down, two right,
    two up, three left, ... taking the first place found (NAGI). 2.936
-   would search for ever if there is none; agi16 stops once the spiral
-   is past the whole screen, with a data error. */
-#define SPIRAL_MAX (2 * GFX_H + 2)
+   would search for ever if there is none; agi16 stops, with a data
+   error, once the spiral has passed every place inside the screen and
+   below the horizon (walk_ok), however far from it the object started:
+   a spiral of side s reaches at least (s - 1) / 2 pixels each way. */
+static int dist(int a, int b)
+{
+    return a > b ? a - b : b - a;
+}
 
 static void find_place(unsigned o)
 {
     struct obj *v = &objs[o];
-    unsigned dir = 0, count = 1, size = 1;
+    unsigned dir = 0, count = 1, size = 1, limit;
+    int reach, ymin = v->h - 1 > horizon + 1 ? v->h - 1 : horizon + 1;
 
     if (v->y <= horizon)
         v->y = horizon + 1;
+    if (ymin > GFX_H - 1)
+        obj_fail(o, "there is nowhere on the screen it can stand");
+    reach = dist(v->x, 0);
+    if (dist(v->x, GFX_W - v->w) > reach)
+        reach = dist(v->x, GFX_W - v->w);
+    if (dist(v->y, ymin) > reach)
+        reach = dist(v->y, ymin);
+    if (dist(v->y, GFX_H - 1) > reach)
+        reach = dist(v->y, GFX_H - 1);
+    limit = 2 * (unsigned)reach + 3;
     while (!can_stand(v)) {
         switch (dir) {
         case 0: v->x--; break;
@@ -227,7 +247,7 @@ static void find_place(unsigned o)
                 size++;
             dir = (dir + 1) & 3;
             count = size;
-            if (size > SPIRAL_MAX)
+            if (size > limit)
                 obj_fail(o, "there is nowhere on the screen it can stand");
         }
     }
@@ -338,6 +358,18 @@ static void erase_list(int list)
         save(e, 1);
         mark(e);
     }
+    if (shrink[list]) {
+        unsigned i;
+
+        for (i = 0; i < nobjs; i++) {
+            struct entry *e = &lists[list][i];
+
+            res_free(e->save, e->cap);
+            e->save = NULL;
+            e->cap = 0;
+        }
+        shrink[list] = 0;
+    }
 }
 
 void obj_erase_all(void)
@@ -394,6 +426,7 @@ void obj_new_room(void)
 
     for (i = 0; i < nobjs; i++)
         reset(&objs[i]);
+    shrink[UPDATING] = shrink[STATIONARY] = 1;
     horizon = HORIZON_START;
     vars[V_OBJ] = 0;
     vars[V_OBJ_EDGE] = 0;

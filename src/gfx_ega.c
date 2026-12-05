@@ -115,6 +115,12 @@ void gfx_dirty_all(void)
     nrects = 0;
 }
 
+void gfx_dirty_clear(void)
+{
+    nrects = 0;
+    all_dirty = 0;
+}
+
 void gfx_dirty(unsigned x, unsigned y, unsigned w, unsigned h)
 {
     struct rect r;
