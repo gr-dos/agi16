@@ -21,6 +21,7 @@
 #include "logic.h"
 #include "res.h"
 #include "state.h"
+#include "timer.h"
 
 #define OP_IF    0xFF
 #define OP_GOTO  0xFE
@@ -52,6 +53,10 @@ unsigned char flags[FLAGS];
 char strings[STRINGS][STR_LEN];
 
 int logic_trace;
+int logic_fast;
+int logic_stats;
+
+static unsigned long bios_start;
 
 /* Loaded resources. A logic's bytecode starts 2 bytes in. */
 struct loaded {
@@ -555,6 +560,26 @@ static void new_room(unsigned room)
     load(logics, RES_LOGIC, room);
 }
 
+/* The end of a /nogfx run, after quit or the last cycle: /stats, then
+   the machine restored and status 0. */
+static void finish(void)
+{
+    if (logic_stats) {
+        unsigned long ticks = timer_ticks();
+        unsigned long bios = timer_bios_ticks() - bios_start;
+
+        out_str("cycles: ");
+        out_uint(cycle);
+        out_str("\nticks: ");
+        out_uint(ticks);
+        out_str("\nbios ticks: ");
+        out_uint(bios);
+        out_str("\n");
+    }
+    machine_restore();
+    exit(EXIT_OK);
+}
+
 /* Runs logic num from the start. Returns 1 if new.room ended the cycle
    (the caller must stop at once: the logic it was running may be gone),
    else 0. */
@@ -649,8 +674,7 @@ static int run(unsigned num, unsigned depth)
             break;
         case A_QUIT:
             /* No prompt without video: quit at once. */
-            machine_restore();
-            exit(EXIT_OK);
+            finish();
         default:
             if (!pending(op))
                 not_implemented(num, off, "action command ", c->name);
@@ -662,14 +686,27 @@ static int run(unsigned num, unsigned depth)
 
 void logic_run_nogfx(unsigned long max_cycles)
 {
+    unsigned long last;
+
     /* The start of the game is a new.room to room 0, so f5 is set for
        the first cycle (to be confirmed against 2.936). */
     load(logics, RES_LOGIC, 0);
     flags[F_NEW_ROOM] = 1;
+    timer_install();
+    bios_start = timer_bios_ticks();
+    last = timer_ticks();
     for (cycle = 1; max_cycles == 0 || cycle <= max_cycles; cycle++) {
+        /* The main loop, step 1 (ARCHITECTURE.md): wait until v10
+           twentieths of a second have passed since the last cycle
+           began. */
+        if (!logic_fast)
+            while (timer_ticks() - last <
+                   (unsigned long)vars[V_DELAY] * TICKS_PER_DELAY)
+                ;
+        last = timer_ticks();
         if (!run(0, 0))
             flags[F_NEW_ROOM] = 0;      /* a cycle without new.room */
     }
-    machine_restore();
-    exit(EXIT_OK);
+    cycle--;                            /* the cycles that ran */
+    finish();
 }

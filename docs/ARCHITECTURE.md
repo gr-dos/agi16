@@ -200,12 +200,15 @@ agi16 has test-only switches that produce explicit, documented outputs.
 | `/dump:FILE` | the logical dump file. Written at exit, and at each `dump` line of the key script |
 | `/capture:FILE` | the framebuffer capture file. Written at each `capture` line, and at exit before the mode is restored |
 | `/fast` | ignore `v10` and run cycles back to back; the sound and timer still run |
-| `/nogfx` | run without setting a video mode (core-only tests). So far it runs the logic interpreter only: logic 0 once per cycle, cycles back to back, `quit` at once with no prompt. Until their modules are written, the milestone 1 commands for pictures, objects, text, input and sound are traced as `[pending]` and otherwise skipped |
+| `/stats` | at the end of a `/nogfx` run, print the cycles run, the timer ticks and the BIOS ticks that passed, so the tests can check the 60 Hz rate and the BIOS chaining |
+| `/nogfx` | run without setting a video mode (core-only tests). So far it runs the logic interpreter and the timer: logic 0 once per cycle, each cycle `v10` twentieths of a second after the last, `quit` at once with no prompt. Until their modules are written, the milestone 1 commands for pictures, objects, text, input and sound are traced as `[pending]` and otherwise skipped |
 | `/trace` | print each logic command as it runs (below) |
 | `/check` | load every resource in the directory files, with all the load-time checks, list each with its length, then the `OBJECT` and `WORDS.TOK` counts and the peak heap use, and exit. It sets no video mode, so it needs no EGA |
 | `/errout` | write diagnostics to standard output instead of standard error, because the DOS test batches cannot redirect standard error |
-| `/int24test` | call the INT 24h handler as DOS would, and report what it returned and recorded (HARDWARE.md, "Critical errors") |
+| `/int24test[:HH]` | install the timer, call the INT 24h handler as DOS would with the flags `HH` (hex, default 38), and report what it returned and recorded and whether the timer is still installed (HARDWARE.md, "Critical errors") |
+| `/timertest` | install the timer twice and remove it twice, reporting the vector and the recorded bits at each step (HARDWARE.md, "Timer interrupt contract") |
 | `/fault:read:N` | make the Nth DOS read behave as after an ignored critical error: reported success, garbage data, and the error record set |
+| `/fault:atexit` | make registering the exit handler fail, which must exit with status 3 before the timer is installed |
 
 ### The logic trace
 

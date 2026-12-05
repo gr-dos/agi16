@@ -149,6 +149,15 @@ rem --- critical errors (docs/HARDWARE.md): the handler under DOS 5.0,
 rem --- and an injected error on the 3rd read (VIEWDIR) and the 8th
 rem --- (logic 0's body, in VOL.0)
 call run 9 /int24test
+rem --- the answers DOS 3+ allows: Ignore only; Retry only, and none but
+rem --- Abort, where the handler restores the machine before aborting
+call run 88 /int24test:20
+call run 89 /int24test:10
+call run 90 /int24test:00
+call run 15 /int24test:xyz
+rem --- installing and restoring the timer twice; atexit failing
+call run 91 /timertest
+call run 92 /nogfx /errout /fault:atexit world
 call run 10 /check /errout /fault:read:3 hello
 call run 11 /check /errout /fault:read:8 hello
 rem --- bad switches
@@ -167,6 +176,9 @@ rem --- the logic interpreter without video, traced
 call run 46 /nogfx /cycles:2 /trace hello
 call run 47 /nogfx /cycles:3 /trace world
 call run 48 /nogfx /cycles:1 /trace control
+rem --- the 60 Hz timer: 31 cycles at v10 = 2, then back to back
+call run 49 /nogfx /cycles:31 /stats world
+call run 87 /nogfx /cycles:31 /stats /fast world
 rem --- malformed input
 EOS
 step=50
@@ -195,10 +207,13 @@ call run 30 --info
 call run 31 --version
 rem --- critical errors under DOS 2.11: Ignore, never Fail
 call run 32 /int24test
+call run 37 /int24test:00
+call run 38 /timertest
 call run 33 /check /errout /fault:read:8 hello
 rem --- the largest fixture in 256 KB on an 8086
 call run 34 /check world
 call run 35 /nogfx /cycles:3 world
+call run 36 /nogfx /cycles:31 /stats world
 EOS
 
 # dosbox MACHINE BATCH [-set SETTING]...
@@ -427,6 +442,57 @@ code: 2
 drive: 1
 pending: 1
 DOS calls: 0
+machine changed: 3
+EOS
+# Ignore only: Ignore, and the timer stays for the orderly exit
+rc 88 0
+expect 88 <<'EOS'
+action: 0
+code: 2
+drive: 1
+pending: 1
+DOS calls: 0
+machine changed: 3
+EOS
+# Retry only, or nothing but Abort: DOS would turn Fail into Abort, so
+# the handler restores the machine itself, with no DOS call, and aborts
+rc 89 0
+expect 89 <<'EOS'
+action: 2
+code: 2
+drive: 1
+pending: 1
+DOS calls: 0
+machine changed: 0
+EOS
+rc 90 0
+expect 90 <<'EOS'
+action: 2
+code: 2
+drive: 1
+pending: 1
+DOS calls: 0
+machine changed: 0
+EOS
+rc 15 1
+expect 15 < /dev/null
+# a second install changes nothing and does not chain to itself; restoring
+# twice is harmless
+rc 91 0
+expect 91 <<'EOS'
+installed: 3
+installed again: 3
+vector is agi16's: yes
+previous is agi16's: no
+ticking: yes
+restored: 0
+vector is agi16's: no
+restored again: 0
+EOS
+# atexit failing: status 3 before anything changed
+rc 92 3
+expect 92 <<'EOS'
+agi16: cannot register the exit handler
 EOS
 rc 10 2
 expect 10 <<'EOS'
@@ -592,6 +658,41 @@ expect 48 <<'EOS'
 1 0:0097 return()
 EOS
 
+# timing STEP CYCLES MIN-TICKS MAX-TICKS: a /stats record (docs/HARDWARE.md,
+# "Timer interrupt contract"). The cycles all ran; the timer ticked at
+# 60 Hz, so the ticks are within the range; and the handler chained to
+# the BIOS once per 65,536 PIT counts, so the BIOS clock advanced by
+# ticks x 19,886 / 65,536, give or take one for where the two reads fell.
+timing() {
+    tr -d '\r' 2>/dev/null < "O$1.TXT" | awk -v cycles="$2" -v lo="$3" -v hi="$4" '
+        /^cycles: / { c = $2 }
+        /^ticks: / { t = $2 }
+        /^bios ticks: / { b = $3 }
+        END {
+            if (c != cycles) { print "cycles " c ", expected " cycles; exit 1 }
+            if (t == "" || t < lo || t > hi) {
+                print "ticks " t ", expected " lo "-" hi; exit 1
+            }
+            want = int(t * 19886 / 65536)
+            if (b == "" || b < want - 1 || b > want + 1) {
+                print "bios ticks " b ", expected " want " (+-1)"; exit 1
+            }
+        }'
+}
+
+# timing_check STEP CYCLES MIN-TICKS MAX-TICKS
+timing_check() {
+    if out=$(timing "$@"); then ok; else not_ok "step $1: $out"; fi
+}
+
+# v10 = 2 from cycle 1, so each of cycles 2-31 starts 6 ticks after the
+# one before: 180 ticks, and up to 3 more for the work itself
+rc 49 0
+timing_check 49 31 180 183
+# /fast ignores v10: far less than a tick a cycle
+rc 87 0
+timing_check 87 31 0 30
+
 # malformed input: status 2, and the message naming the problem. The
 # resources before the bad one are listed first.
 malformed_expect() {
@@ -710,6 +811,28 @@ code: 2
 drive: 1
 pending: 1
 DOS calls: 0
+machine changed: 3
+EOS
+# DOS 2.x sets no allowed-answer flags and allows Ignore: never Abort
+rc 37 0
+expect 37 <<'EOS'
+action: 0
+code: 2
+drive: 1
+pending: 1
+DOS calls: 0
+machine changed: 3
+EOS
+rc 38 0
+expect 38 <<'EOS'
+installed: 3
+installed again: 3
+vector is agi16's: yes
+previous is agi16's: no
+ticking: yes
+restored: 0
+vector is agi16's: no
+restored again: 0
 EOS
 rc 33 2
 expect 33 <<'EOS'
@@ -721,6 +844,9 @@ $(world_check)
 EOS
 rc 35 0
 expect 35 < /dev/null
+# the same at XT speed: the 8086 at cycles=300 takes a few ticks more
+rc 36 0
+timing_check 36 31 180 189
 
 # ------------------------------------------------------------------
 

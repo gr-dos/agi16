@@ -1,0 +1,225 @@
+; int8.asm - the INT 8 (IRQ 0) handler and PIT channel 0
+; (docs/HARDWARE.md, "Timer interrupt contract").
+;
+; Large model, as src/video.asm: far __cdecl routines; AX, BX, CX, DX
+; and ES may change. The handler's own data (the previous vector, DGROUP
+; and the BIOS accumulator) is in this code segment; the tick counter,
+; which C reads, is in DGROUP.
+;
+; Installing and removing change the INT 8 vector, PIT channel 0 and the
+; caller's machine_changed bits in one section with interrupts off, so
+; no IRQ 0 ever sees the vector and the PIT disagree, and the bits never
+; lag the machine. The vector is read and written in the vector table
+; itself, not through INT 21h 35h/25h, which need not keep interrupts
+; off across the two calls. A pending IRQ 0 is taken when FLAGS are
+; restored, by whichever handler is then in place, and counted at that
+; handler's rate; with the count restarted by the PIT write, the BIOS
+; clock can lose or gain at most one tick (55 ms) at each transition.
+
+        .8086
+
+ifndef __LARGE__
+        .err    <agi16 is large model: assemble with -D__LARGE__>
+endif
+
+DGROUP  group   _DATA
+
+_DATA   segment word public 'DATA'
+        public  _tmr_count
+_tmr_count dd   0               ; ticks at 60 Hz since tmr_hook
+_DATA   ends
+
+; The divisor for 60.001 Hz (1,193,182 / 19,886), and the BIOS rate's
+; (65,536, written as 0).
+DIVISOR equ     19886
+
+; machine_changed's bits (src/agi16.h)
+MC_INT8 equ     0001h
+MC_PIT  equ     0002h
+
+TIMER_TEXT segment word public 'CODE'
+        assume  cs:TIMER_TEXT
+
+        public  _tmr_install
+        public  _tmr_remove
+        public  _tmr_ticks
+        public  _tmr_prev
+        public  _tmr_vector
+        public  _tmr_handler
+
+old8    dd      0               ; the previous INT 8 handler
+dgroup_seg dw   0               ; DGROUP, for the handler's DS
+bios_acc dw     0               ; PIT counts toward the next BIOS tick
+
+; The handler. It counts the tick, then adds the divisor to a 16-bit
+; accumulator of PIT counts; a carry means 65,536 counts, one BIOS tick,
+; have passed, so it chains to the previous handler, which sends the EOI
+; and keeps the BIOS time of day and the diskette motor timeout right.
+; Otherwise it sends the EOI itself. One EOI per IRQ, no DOS or BIOS
+; calls. FLAGS as they were on entry (IF and TF clear, the interrupted
+; code's condition flags) are saved first and restored before chaining,
+; so the previous handler sees them unchanged. 6 bytes of the
+; interrupted stack (FLAGS, AX, DS), besides the interrupt's own 6.
+tmr_isr:
+        pushf
+        push    ax
+        push    ds
+        mov     ds,cs:dgroup_seg
+        assume  ds:DGROUP
+        add     word ptr _tmr_count,1
+        adc     word ptr _tmr_count+2,0
+        assume  ds:nothing
+        add     cs:bios_acc,DIVISOR
+        jc      chain
+        mov     al,20h          ; non-specific EOI
+        out     20h,al
+        pop     ds
+        pop     ax
+        popf
+        iret
+chain:
+        pop     ds
+        pop     ax
+        popf
+        jmp     cs:old8
+
+; void tmr_install(unsigned __far *changed);
+; Points INT 8 at the handler and sets PIT channel 0 to mode 2 at
+; 60.001 Hz, setting MC_INT8 and MC_PIT in *changed, all with interrupts
+; off (FLAGS saved and restored). Does nothing if either bit is already
+; set, or if the vector is already the handler: installing twice would
+; save the handler as the previous one and chain to itself.
+_tmr_install proc far
+        push    bp
+        mov     bp,sp
+        push    ds
+        les     bx,[bp+6]
+        test    word ptr es:[bx],MC_INT8 or MC_PIT
+        jnz     inst_done
+        mov     ax,DGROUP
+        mov     cs:dgroup_seg,ax
+        mov     cs:bios_acc,0
+        mov     ds,ax
+        assume  ds:DGROUP
+        mov     word ptr _tmr_count,0
+        mov     word ptr _tmr_count+2,0
+        assume  ds:nothing
+        xor     ax,ax
+        mov     ds,ax           ; the vector table
+        pushf
+        cli
+        mov     ax,ds:[8*4]
+        mov     dx,ds:[8*4+2]
+        cmp     ax,offset tmr_isr
+        jne     inst_new
+        mov     cx,cs
+        cmp     dx,cx
+        je      inst_on         ; already ours
+inst_new:
+        mov     word ptr cs:old8,ax
+        mov     word ptr cs:old8+2,dx
+        mov     word ptr ds:[8*4],offset tmr_isr
+        mov     ds:[8*4+2],cs
+        or      word ptr es:[bx],MC_INT8
+        mov     al,34h          ; channel 0, low then high byte, mode 2
+        out     43h,al
+        mov     al,DIVISOR and 0FFh
+        out     40h,al
+        mov     al,DIVISOR shr 8
+        out     40h,al
+        or      word ptr es:[bx],MC_PIT
+inst_on:
+        popf
+inst_done:
+        pop     ds
+        pop     bp
+        retf
+_tmr_install endp
+
+; void tmr_remove(unsigned __far *changed);
+; Undoes what *changed records, in reverse order, with interrupts off
+; (FLAGS saved and restored): PIT channel 0 back to mode 3 with a
+; divisor of 65,536, as the BIOS sets it, then the previous INT 8
+; vector; each bit is cleared as its step is undone. Makes no DOS or
+; BIOS call, so the INT 24h handler may use it. Idempotent.
+_tmr_remove proc far
+        push    bp
+        mov     bp,sp
+        push    ds
+        les     bx,[bp+6]
+        xor     ax,ax
+        mov     ds,ax           ; the vector table
+        pushf
+        cli
+        test    word ptr es:[bx],MC_PIT
+        jz      rem_vec
+        mov     al,36h          ; channel 0, low then high byte, mode 3
+        out     43h,al
+        xor     al,al           ; 0: 65,536
+        out     40h,al
+        out     40h,al
+        and     word ptr es:[bx],not MC_PIT
+rem_vec:
+        test    word ptr es:[bx],MC_INT8
+        jz      rem_done
+        mov     ax,word ptr cs:old8
+        mov     dx,word ptr cs:old8+2
+        mov     ds:[8*4],ax
+        mov     ds:[8*4+2],dx
+        and     word ptr es:[bx],not MC_INT8
+rem_done:
+        popf
+        pop     ds
+        pop     bp
+        retf
+_tmr_remove endp
+
+; unsigned long tmr_ticks(void);
+; The tick count, read with interrupts off so that both words belong to
+; the same count (FLAGS saved and restored, not STI).
+_tmr_ticks proc far
+        push    ds
+        mov     ax,DGROUP
+        mov     ds,ax
+        assume  ds:DGROUP
+        pushf
+        cli
+        mov     ax,word ptr _tmr_count
+        mov     dx,word ptr _tmr_count+2
+        popf
+        assume  ds:nothing
+        pop     ds
+        retf
+_tmr_ticks endp
+
+; void __far *tmr_prev(void);      the handler tmr_install saved
+; void __far *tmr_vector(void);    the INT 8 vector now
+; void __far *tmr_handler(void);   agi16's handler
+; For /timertest.
+_tmr_prev proc far
+        mov     ax,word ptr cs:old8
+        mov     dx,word ptr cs:old8+2
+        retf
+_tmr_prev endp
+
+_tmr_vector proc far
+        push    ds
+        xor     ax,ax
+        mov     ds,ax
+        pushf
+        cli
+        mov     ax,ds:[8*4]
+        mov     dx,ds:[8*4+2]
+        popf
+        pop     ds
+        retf
+_tmr_vector endp
+
+_tmr_handler proc far
+        mov     ax,offset tmr_isr
+        mov     dx,cs
+        retf
+_tmr_handler endp
+
+TIMER_TEXT ends
+        end

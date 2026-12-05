@@ -27,6 +27,11 @@ static volatile struct {
 
 static unsigned char dos_major;
 
+/* AH's bits saying which answers DOS 3.0 and later allow (Abort always) */
+#define CRIT_IGNORE_OK 0x20
+#define CRIT_RETRY_OK  0x10
+#define CRIT_FAIL_OK   0x08
+
 unsigned dosio_fault_read;
 static unsigned reads;
 
@@ -43,10 +48,16 @@ static const char *const crit_names[] = {
 /*
  * The INT 24h handler, called by libc16's _harderr thunk with DS set to
  * DGROUP, on the thunk's own stack. It makes no DOS calls at all, and
- * never returns Abort (which would end agi16 inside DOS, without
- * machine_restore) or Retry (nobody can fix the drive, and it could
- * loop). DOS 3.0 and later are told to Fail the call; DOS 2.x has no
- * Fail, so it is told to Ignore, and dosio does not trust the result.
+ * never returns Retry (nobody can fix the drive, and it could loop).
+ *
+ * DOS 2.x has no Fail and allows every other answer, so it is told to
+ * Ignore, and dosio does not trust the result. DOS 3.0 and later say in
+ * AH which answers they allow, and turn a Fail that is not allowed into
+ * Abort (Ralf Brown's Interrupt List, INT 24h). So the handler answers
+ * Fail if allowed, else Ignore if allowed. If neither is, only Retry and
+ * Abort remain: DOS will end agi16 as INT 21h 4Ch does, without running
+ * its atexit handlers, so the handler puts the machine back itself
+ * (machine_restore() makes no DOS call) before answering Abort.
  */
 static int __cdecl __far crit_handler(unsigned deverror, unsigned errcode,
                                       unsigned __far *devhdr)
@@ -56,7 +67,14 @@ static int __cdecl __far crit_handler(unsigned deverror, unsigned errcode,
     crit.flags = (unsigned char)(deverror >> 8);
     crit.drive = (unsigned char)deverror;
     crit.pending = 1;
-    return dos_major >= 3 ? _HARDERR_FAIL : _HARDERR_IGNORE;
+    if (dos_major < 3)
+        return _HARDERR_IGNORE;
+    if (crit.flags & CRIT_FAIL_OK)
+        return _HARDERR_FAIL;
+    if (crit.flags & CRIT_IGNORE_OK)
+        return _HARDERR_IGNORE;
+    machine_restore();
+    return _HARDERR_ABORT;
 }
 
 void dosio_init(void)
@@ -188,16 +206,18 @@ static void put(const char *label, unsigned long n)
 
 /*
  * /int24test: issue INT 24h as DOS would for "drive not ready" reading
- * drive B:, and report what the handler returned and recorded, and how
- * many INT 21h calls it made (which must be none).
+ * drive B:, with the flags ah, and report what the handler returned and
+ * recorded, how many INT 21h calls it made (which must be none), and
+ * what is left in machine_changed (the caller has installed the timer).
  */
-void dosio_int24test(void)
+void dosio_int24test(unsigned char ah)
 {
     union REGS r;
     unsigned calls;
 
     crit.pending = 0;
-    r.x.ax = 0x0001;            /* AH 00h: a read, disk; AL 01h: B: */
+    r.h.ah = ah;                /* a read of the DOS area, and the answers */
+    r.h.al = 0x01;              /* B: */
     r.x.di = 0x0002;            /* drive not ready */
     cnt21_start();
     int86(0x24, &r, &r);
@@ -207,5 +227,6 @@ void dosio_int24test(void)
     put("drive: ", crit.drive);
     put("pending: ", crit.pending);
     put("DOS calls: ", calls);
+    put("machine changed: ", machine_changed);
     exit(EXIT_OK);
 }

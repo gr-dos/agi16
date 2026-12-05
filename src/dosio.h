@@ -34,6 +34,8 @@ void dosio_close(int h, const char *path);
 
 /* Test switches (docs/ARCHITECTURE.md, "Switches") */
 extern unsigned dosio_fault_read;   /* /fault:read:N; 0 = none */
-void dosio_int24test(void);         /* /int24test; prints, then exits */
+/* /int24test[:HH]: INT 24h with the flags HH (hex, default 38h: Fail,
+   Retry and Ignore allowed); prints, then exits */
+void dosio_int24test(unsigned char ah);
 
 #endif

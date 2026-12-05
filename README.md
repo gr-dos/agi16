@@ -101,6 +101,7 @@ There are two differences:
 - `src/res.c`: the directory, volume, `OBJECT` and `WORDS.TOK` files, and resource loading with its checks
 - `src/logic.c`, `src/state.h`: the logic interpreter: the load-time bytecode scan, conditions, commands, the trace
 - `src/cmdtab.c`: the command table, generated from `docs/COVERAGE.md` by `scripts/gen-cmdtab` (`make cmdtab`)
+- `src/timer.c`, `src/int8.asm`: the 60 Hz timer: the INT 8 handler (JWasm), installing and restoring it
 - `src/video.asm`, `src/video.h`: display adapter detection (JWasm)
 - `src/int21cnt.asm`: counts DOS calls, for `/int24test` (JWasm)
 - `Makefile`: the build (`make`, `make test`, `make clean`)

@@ -9,6 +9,7 @@
 | DOS | 2.0 or later (the libc16 baseline). GR-DOS and MS-DOS 3.3 are the main test systems. |
 | Video | EGA or VGA (below). |
 | Sound | the PC speaker. |
+| Timer | PIT channel 0 as the BIOS sets it: mode 3, divisor 65,536 (18.2 Hz). agi16 puts it back to that on exit, not to whatever it found. A TSR that reprograms channel 0 is not supported in milestone 1 (the 8253 cannot report its mode, so the original setting cannot be read back reliably). |
 | Media | The interpreter plus a small game should fit on a 360 KB floppy. |
 | Not required | 286/386, protected mode, EMS/XMS, a mouse, sound cards. |
 
@@ -176,18 +177,40 @@ interpreter cycle (`v10`, in twentieths of a second) and the sound notes
 - **Rate.** Channel 0 is set to mode 2 with divisor **19,886**, which is
   60.001 Hz. Every third tick is a twentieth of a second.
 - **BIOS chaining.** The handler adds the divisor it programmed (19,886)
-  to a 32-bit accumulator. When that reaches 65,536 (one BIOS tick), it
-  subtracts 65,536 and chains to the previous INT 8 handler. On average
-  that is 18.2 Hz, so the BIOS time of day and the diskette motor
-  timeout stay correct.
+  to a 16-bit accumulator of PIT counts. When the addition carries, 65,536
+  counts (one BIOS tick) have passed, and it chains to the previous INT 8
+  handler; the carry is the subtraction of 65,536. On average that is
+  18.2 Hz, so the BIOS time of day and the diskette motor timeout stay
+  correct. The tests check it: over a run, the BIOS tick count advances
+  by agi16's ticks × 19,886 / 65,536, to within one.
 - **EOI ownership.** Exactly one EOI is sent for each IRQ 0. When the
   handler chains, the previous handler sends it. When it does not chain,
   agi16's handler sends a non-specific EOI (`out 20h,20h`) before
   `iret`.
 - **Registers.** The handler saves every register it uses, including
   `DS`, loads `DS` itself from a word in its code segment, and restores
-  everything before `iret` or chaining. It runs on the interrupted
-  program's stack and uses at most 32 bytes of it.
+  everything before `iret` or chaining. It saves FLAGS on entry too, and
+  restores them before chaining, so the previous handler (perhaps a TSR)
+  sees the live FLAGS it would have seen without agi16: IF and TF clear,
+  and the interrupted code's condition flags. It runs on the interrupted
+  program's stack and uses at most 32 bytes of it (6 now, for FLAGS,
+  `AX` and `DS`, besides the interrupt's own 6). It is `src/int8.asm`;
+  `src/timer.c` installs and restores it.
+- **Atomic transitions.** Installing changes the INT 8 vector, the PIT
+  rate and the two `machine_changed` bits in one section with interrupts
+  off (FLAGS saved and restored, not `sti`). Removing does the same in
+  reverse. So no IRQ 0 sees the new vector with the old rate, or the
+  reverse, and the bits never lag the machine. The vector is read and
+  written in the vector table itself, because INT 21h 35h and 25h need
+  not keep interrupts off across two calls. An IRQ 0 that is pending
+  when interrupts come back on is taken by whichever handler is then in
+  place, and counted at that handler's rate. With the PIT count restarted
+  by the reprogramming, the BIOS clock may lose or gain at most one tick
+  (55 ms) at each transition.
+- **Installing twice** does nothing: a second install would save
+  agi16's own handler as the previous one and chain to itself forever.
+  Both the bits and the vector itself are checked. Removing twice does
+  nothing either.
 - **No DOS or BIOS calls in the handler**, except chaining to the
   previous INT 8. The handler only updates counters, the sound state and
   PIT channel 2.
@@ -204,7 +227,13 @@ interpreter cycle (`v10`, in twentieths of a second) and the sound notes
   4. the video mode.
 
   `machine_restore()` undoes only the recorded steps, in reverse order,
-  and is idempotent. It is called on every orderly exit path:
+  and is idempotent. It makes no DOS call, so that the INT 24h handler
+  can use it (below). The PIT goes back to mode 3 with a divisor of
+  65,536, as the BIOS sets it. It is called on every orderly exit path,
+  and is also registered with `atexit` before the timer changes
+  anything, so that an exit path that forgets it still cannot leave
+  INT 8 pointing into freed memory. If the registration fails, agi16
+  exits with status 3 before changing anything:
   - a normal quit;
   - a usage error after installation;
   - a data error, or out of memory;
@@ -216,10 +245,16 @@ interpreter cycle (`v10`, in twentieths of a second) and the sound notes
 
 DOS calls INT 24h for a hardware or media error, such as a drive not
 ready, a read fault or a bad sector. The handler's choices differ by
-version: DOS 3.0 and later allow Ignore, Retry, Abort and Fail. DOS 2.x
-allows only Ignore, Retry and Abort, and **Ignore does not make DOS
-report the failure**. The call can return success, with a full count and
-invalid data in the buffer. agi16 therefore does not trust a DOS result
+version. DOS 2.x allows Ignore, Retry and Abort, and **Ignore does not
+make DOS report the failure**: the call can return success, with a full
+count and invalid data in the buffer. DOS 3.0 adds Fail, and says in
+`AH` which answers it allows for this error: bit 5 Ignore, bit 4 Retry,
+bit 3 Fail; Abort is always allowed. Ralf Brown's Interrupt List (INT
+24h) gives the substitutions for an answer that is not allowed: "if
+IGNORE specified but not allowed, it is turned into FAIL", Retry
+likewise, and "if FAIL specified but not allowed, it is turned into
+ABORT". Abort "terminate[s] program as though INT 21/AH=4Ch called":
+agi16's `atexit` handlers do not run. agi16 does not trust a DOS result
 after a critical error, on any version.
 
 - **The handler** makes no DOS calls at all. (Inside INT 24h, DOS 2.x
@@ -228,14 +263,23 @@ after a critical error, on any version.
   to `DGROUP`. It stores the error code (`DI`), the `AH` flags and the
   drive in a `crit` record in `dosio.c`, setting `crit.pending`. Then it
   returns:
-  - DOS 3.0 and later: **Fail** (AL=3), so DOS also reports an error;
   - DOS 2.x: **Ignore** (AL=0). DOS returns to agi16 normally, its
-    internal state is consistent, and the result is not trusted.
+    internal state is consistent, and the result is not trusted. (DOS 2.x
+    sets no allowed-answer bits, and allows Ignore always.)
+  - DOS 3.0 and later, Fail allowed: **Fail** (AL=3), so DOS also
+    reports an error.
+  - DOS 3.0 and later, Fail not allowed but Ignore allowed: **Ignore**,
+    handled as under DOS 2.x.
+  - DOS 3.0 and later, neither allowed: only Retry and Abort remain. The
+    handler calls `machine_restore()`, which makes no DOS call (BIOS
+    calls are allowed inside INT 24h), and returns **Abort**. DOS then
+    ends agi16 with no message from agi16 and an exit status DOS
+    chooses, but with the timer, and later the video mode and speaker,
+    already put back. Returning Fail here instead would be turned into
+    the same Abort, without the restore.
 
-  It never returns **Abort**. Abort would end agi16 inside DOS, without
-  `machine_restore()`, leaving INT 8 pointing into freed memory. It
-  never returns **Retry** either, because there is no user to fix the
-  drive in M1, and a loop is possible.
+  It never returns **Retry**, because there is no user to fix the drive
+  in M1, and a loop is possible.
 - **One gateway for DOS I/O.** Every file operation agi16 makes (open,
   read, seek, close; and write, when save games come) goes through
   `dosio.c`. That module clears `crit_error.pending` before each DOS
@@ -257,11 +301,17 @@ after a critical error, on any version.
   Abort could be used, runs clean-up from memory DOS has already freed.
   Both were rejected.
 - **Tests.**
-  - *Handler*: a test switch, `/int24test`, issues `int 24h` with
-    prepared registers, as DOS would. Under `ver=2.11` the handler must
-    return 0 (Ignore), and under DOS 5.0 it must return 3 (Fail). In
-    both, the record must be filled. The test also hooks INT 21h for the
-    duration and counts calls, and the count must be 0.
+  - *Handler*: a test switch, `/int24test[:HH]`, installs the timer,
+    then issues `int 24h` with prepared registers and the flags `HH`
+    (default 38h: Fail, Retry and Ignore allowed), as DOS would. Under
+    DOS 5.0 the handler must return 3 (Fail) for 38h, 0 (Ignore) for 20h,
+    and 2 (Abort) with the timer already removed for 10h and 00h. Under
+    `ver=2.11` it must return 0 for 38h and for 00h. In each, the record
+    must be filled. The test also hooks INT 21h for the duration and
+    counts calls, and the count must be 0.
+    This only shows what the handler answers. Whether a real kernel
+    passes those flags for a given error, and does what the Interrupt
+    List says with the answer, is for the by-hand tests below.
   - *End to end, by fault injection*: a test switch, `/fault:read:N`,
     makes `dosio.c` behave as after an Ignore on the Nth read: it sets
     `pending`, reports full success, and fills the buffer with garbage.
@@ -273,7 +323,9 @@ after a critical error, on any version.
     from drive A:, and open the drive door or remove the disk before a
     room change, on MS-DOS 2.x and on 3.3. agi16 must exit with status 2
     and leave the machine usable (for example, `dir` works and the clock
-    keeps time).
+    keeps time). If the kernel allows neither Fail nor Ignore for that
+    error, DOS aborts agi16 instead, and the machine must still be
+    usable.
 
 ### Recoverable versus unrecoverable
 
