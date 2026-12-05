@@ -54,8 +54,17 @@ is 4 AGI pixels. Dirty rectangles are therefore widened to multiples of
 converts a pair of AGI pixels into their 4 plane nibbles. Each plane is
 written once, selected with the Sequencer map mask, using write mode 0.
 
+**Placement.** The game area's 168 lines start at screen line 8, below
+the status line (text row 0); this is to be confirmed against 2.936.
+In mode 0Dh's default palette, AGI colour n is EGA colour n, so the
+colour map is the identity. Mode 0Dh is set with INT 10h function 00h,
+and the mode agi16 found is put back the same way on exit
+(`MC_VIDEO`), before the timer is restored. That is a BIOS call, which
+is allowed inside INT 24h (above).
+
 **Font:** text is drawn on a 40×25 grid of 8×8 cells, using the ROM 8×8
-font. On EGA, INT 10h AX=1130h gives its address. This avoids shipping a
+font. On EGA, INT 10h AX=1130h gives its address: `BH`=03h for
+characters 00h-7Fh, 04h for 80h-FFh. This avoids shipping a
 font, but has to be checked on real hardware. CGA, if it comes, uses
 F000:FA6E plus the INT 1Fh vector.
 
@@ -230,10 +239,13 @@ interpreter cycle (`v10`, in twentieths of a second) and the sound notes
   and is idempotent. It makes no DOS call, so that the INT 24h handler
   can use it (below). The PIT goes back to mode 3 with a divisor of
   65,536, as the BIOS sets it. It is called on every orderly exit path,
-  and is also registered with `atexit` before the timer changes
-  anything, so that an exit path that forgets it still cannot leave
-  INT 8 pointing into freed memory. If the registration fails, agi16
-  exits with status 3 before changing anything:
+  and is also registered with `atexit` by `machine_guard()`, which every
+  module that changes the machine (the timer, the display) calls before
+  its first change, so the safeguard is in place whichever comes first,
+  including the display alone under `/gfxtest`. An exit path that
+  forgets `machine_restore()` still cannot leave INT 8 pointing into
+  freed memory, or the screen in mode 0Dh. If the registration fails,
+  agi16 exits with status 3 before changing anything:
   - a normal quit;
   - a usage error after installation;
   - a data error, or out of memory;

@@ -22,6 +22,7 @@
 #include "res.h"
 #include "state.h"
 #include "timer.h"
+#include "gfx.h"
 
 #define OP_IF    0xFF
 #define OP_GOTO  0xFE
@@ -56,7 +57,7 @@ int logic_trace;
 int logic_fast;
 int logic_stats;
 
-static unsigned long bios_start;
+static unsigned long ticks_start, bios_start;
 
 /* Loaded resources. A logic's bytecode starts 2 bytes in. */
 struct loaded {
@@ -68,7 +69,7 @@ static struct loaded logics[256], pictures[256], views[256];
 static unsigned long cycle;
 
 /* Milestone 1 commands of modules not written yet: traced, and otherwise
-   skipped under /nogfx (docs/COVERAGE.md). */
+   skipped (docs/COVERAGE.md). */
 static int pending(unsigned char op)
 {
     switch (op) {
@@ -560,14 +561,28 @@ static void new_room(unsigned room)
     load(logics, RES_LOGIC, room);
 }
 
-/* The end of a /nogfx run, after quit or the last cycle: /stats, then
-   the machine restored and status 0. */
+static int with_video;
+
+/* The end of a run, after quit or the last cycle: with video, the last
+   frame blitted and the capture written (/capture); then the machine
+   restored, /stats, and status 0. */
 static void finish(void)
 {
-    if (logic_stats) {
-        unsigned long ticks = timer_ticks();
-        unsigned long bios = timer_bios_ticks() - bios_start;
+    unsigned long ticks, bios;
 
+    /* The interval /stats reports: from after the start-up (the timer
+       and the mode set) to here, on both clocks, each end one snapshot */
+    timer_snapshot(&ticks, &bios);
+    ticks -= ticks_start;
+    bios -= bios_start;
+
+    if (with_video) {
+        gfx_flush();
+        if (gfx_capture_path != NULL)
+            gfx_capture(gfx_capture_path);
+    }
+    machine_restore();
+    if (logic_stats) {
         out_str("cycles: ");
         out_uint(cycle);
         out_str("\nticks: ");
@@ -576,7 +591,6 @@ static void finish(void)
         out_uint(bios);
         out_str("\n");
     }
-    machine_restore();
     exit(EXIT_OK);
 }
 
@@ -673,7 +687,7 @@ static int run(unsigned num, unsigned depth)
             load(views, RES_VIEW, a[0]);
             break;
         case A_QUIT:
-            /* No prompt without video: quit at once. */
+            /* No prompt yet (the text module): quit at once. */
             finish();
         default:
             if (!pending(op))
@@ -684,7 +698,7 @@ static int run(unsigned num, unsigned depth)
     return 0;                           /* ran off the end: a return */
 }
 
-void logic_run_nogfx(unsigned long max_cycles)
+void logic_run(unsigned long max_cycles, int video)
 {
     unsigned long last;
 
@@ -693,8 +707,11 @@ void logic_run_nogfx(unsigned long max_cycles)
     load(logics, RES_LOGIC, 0);
     flags[F_NEW_ROOM] = 1;
     timer_install();
-    bios_start = timer_bios_ticks();
-    last = timer_ticks();
+    with_video = video;
+    if (video)
+        gfx_install();
+    timer_snapshot(&ticks_start, &bios_start);
+    last = ticks_start;
     for (cycle = 1; max_cycles == 0 || cycle <= max_cycles; cycle++) {
         /* The main loop, step 1 (ARCHITECTURE.md): wait until v10
            twentieths of a second have passed since the last cycle

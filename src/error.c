@@ -7,18 +7,43 @@
 #include <libc16.h>
 
 #include "agi16.h"
+#include "gfx.h"
 #include "timer.h"
 
 unsigned machine_changed;
+int machine_fault_atexit;
 
 static FILE *errfp;
 
 void machine_restore(void)
 {
     /* In the reverse order of installation (docs/HARDWARE.md): the video
-       mode and the speaker, when those modules arrive, then the timer. */
+       mode, then the timer; the speaker, when the sound module arrives,
+       goes first. */
+    gfx_restore();
     timer_restore();
     machine_changed = 0;
+}
+
+/* machine_restore() at exit too, so that an exit path that forgets it
+   cannot leave the machine changed. */
+static void __cdecl restore_at_exit(void)
+{
+    machine_restore();
+}
+
+void machine_guard(void)
+{
+    static int registered;
+
+    if (registered)
+        return;
+    if (machine_fault_atexit || atexit(restore_at_exit) != 0) {
+        err_begin();
+        err_str("cannot register the exit handler");
+        err_end(EXIT_NOMEM);
+    }
+    registered = 1;
 }
 
 void err_to_stdout(void)

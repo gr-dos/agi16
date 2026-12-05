@@ -11,8 +11,8 @@ which milestone 1 requires and which has its own hand-written fixture.
 Blank = later. The status of each command is tracked in this column as
 it is implemented ("done"). A command that is not implemented yet stops
 agi16 with "... is not implemented yet" (status 2) when it runs; the M1
-commands of modules not written yet are skipped under `/nogfx` instead
-(ARCHITECTURE.md).
+commands of modules not written yet are skipped instead, with or
+without video (ARCHITECTURE.md, `/nogfx`).
 
 There are three separate levels of compatibility:
 

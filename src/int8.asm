@@ -43,6 +43,7 @@ TIMER_TEXT segment word public 'CODE'
         public  _tmr_install
         public  _tmr_remove
         public  _tmr_ticks
+        public  _tmr_snapshot
         public  _tmr_prev
         public  _tmr_vector
         public  _tmr_handler
@@ -191,6 +192,43 @@ _tmr_ticks proc far
         pop     ds
         retf
 _tmr_ticks endp
+
+; void tmr_snapshot(unsigned long __far *ticks, unsigned long __far *bios);
+; agi16's tick count and the BIOS's (0040:006Ch), both read in one
+; interrupts-off section (FLAGS saved and restored), so that they belong
+; to the same instant.
+_tmr_snapshot proc far
+        push    bp
+        mov     bp,sp
+        push    ds
+        push    si
+        push    di
+        mov     ax,DGROUP
+        mov     ds,ax
+        assume  ds:DGROUP
+        mov     ax,40h
+        mov     es,ax
+        pushf
+        cli
+        mov     bx,word ptr _tmr_count
+        mov     cx,word ptr _tmr_count+2
+        mov     si,es:[6Ch]
+        mov     di,es:[6Eh]
+        popf
+        assume  ds:nothing
+        les     dx,[bp+6]
+        xchg    dx,bx
+        mov     es:[bx],dx
+        mov     es:[bx+2],cx
+        les     bx,[bp+10]
+        mov     es:[bx],si
+        mov     es:[bx+2],di
+        pop     di
+        pop     si
+        pop     ds
+        pop     bp
+        retf
+_tmr_snapshot endp
 
 ; void __far *tmr_prev(void);      the handler tmr_install saved
 ; void __far *tmr_vector(void);    the INT 8 vector now

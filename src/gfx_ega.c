@@ -1,0 +1,319 @@
+/*
+ * gfx_ega.c - the display on EGA and VGA, mode 0Dh (gfx.h)
+ *
+ * Mode 0Dh is 320x200 in 16 colours, 4 planes of 8,000 bytes at A000h,
+ * 40 bytes a line, bit 7 the leftmost pixel. Each AGI pixel is two
+ * screen pixels, so one byte of a plane holds 4 AGI pixels. AGI's 16
+ * colours are the EGA's 16 in the BIOS's default palette for the mode,
+ * so the colour map is the identity. The blitter selects a plane with the
+ * Sequencer's map mask and writes in write mode 0 with the Graphics
+ * Controller as the BIOS leaves it (no set/reset, bit mask FFh).
+ */
+
+#include <stdlib.h>
+#include <string.h>
+#include <dos.h>
+#include <libc16.h>
+
+#include "agi16.h"
+#include "dosio.h"
+#include "gfx.h"
+#include "heap.h"
+#include "video.h"
+
+#define MODE_EGA    0x0D
+#define SEQ         0x3C4       /* index 2: map mask */
+#define GC          0x3CE       /* index 4: read map select */
+#define PLANE_BYTES 8000
+#define LINE_BYTES  40
+
+#define VMEM(off) ((unsigned char __far *)MK_FP(0xA000, (off)))
+
+unsigned char __far *gfx_buf;
+const char *gfx_capture_path;
+
+static int saved_mode;
+static const unsigned char __far *font_lo, __far *font_hi;
+
+/* Two AGI pixels' colours (a in the high nibble, b in the low) to the
+   4 screen pixels they become, a nibble for each plane: plane p's nibble
+   in bits 4p-4p+3, the leftmost pixel in its bit 3. */
+static unsigned pair_planes[256];
+
+static struct rect {
+    unsigned char x0, y0, x1, y1;       /* x1 and y1 exclusive */
+} rects[GFX_RECTS];
+static unsigned nrects;
+static int all_dirty;
+
+static void build_table(void)
+{
+    unsigned i, p;
+
+    for (i = 0; i < 256; i++) {
+        unsigned a = i >> 4, b = i & 15, w = 0;
+
+        for (p = 0; p < 4; p++) {
+            unsigned nib = 0;
+
+            if (a >> p & 1)
+                nib |= 0xC;
+            if (b >> p & 1)
+                nib |= 0x3;
+            w |= nib << (4 * p);
+        }
+        pair_planes[i] = w;
+    }
+}
+
+void gfx_install(void)
+{
+    if (machine_changed & MC_VIDEO)
+        return;
+    machine_guard();                    /* before anything changes */
+    /* Allocated before the mode changes, so that running out of memory
+       is reported in text mode with nothing to undo but the timer. */
+    if (gfx_buf == NULL) {
+        gfx_buf = res_alloc(GFX_H * GFX_W, "the screen buffer", -1);
+        memset(gfx_buf, 0, GFX_H * GFX_W);
+    }
+    build_table();
+    saved_mode = vid_get_mode();
+    machine_changed |= MC_VIDEO;
+    vid_set_mode(MODE_EGA);
+    font_lo = vid_font(3);
+    font_hi = vid_font(4);
+    nrects = 0;
+    all_dirty = 0;
+}
+
+void gfx_restore(void)
+{
+    if (machine_changed & MC_VIDEO) {
+        vid_set_mode(saved_mode);
+        machine_changed &= ~MC_VIDEO;
+    }
+}
+
+void gfx_dirty_all(void)
+{
+    all_dirty = 1;
+    nrects = 0;
+}
+
+void gfx_dirty(unsigned x, unsigned y, unsigned w, unsigned h)
+{
+    struct rect r;
+    unsigned i;
+
+    if (w == 0 || h == 0 || x >= GFX_W || y >= GFX_H || all_dirty)
+        return;
+    r.x0 = (unsigned char)(x & ~3u);
+    r.y0 = (unsigned char)y;
+    r.x1 = (unsigned char)(((w > GFX_W - x ? GFX_W : x + w) + 3) & ~3u);
+    r.y1 = (unsigned char)(h > GFX_H - y ? GFX_H : y + h);
+    for (i = 0; i < nrects; ) {
+        struct rect *o = &rects[i];
+
+        if (r.x0 < o->x1 && o->x0 < r.x1 && r.y0 < o->y1 && o->y0 < r.y1) {
+            if (o->x0 < r.x0) r.x0 = o->x0;
+            if (o->y0 < r.y0) r.y0 = o->y0;
+            if (o->x1 > r.x1) r.x1 = o->x1;
+            if (o->y1 > r.y1) r.y1 = o->y1;
+            rects[i] = rects[--nrects];
+            i = 0;                      /* the union may overlap others */
+        } else {
+            i++;
+        }
+    }
+    if (nrects == GFX_RECTS)
+        gfx_dirty_all();
+    else
+        rects[nrects++] = r;
+}
+
+/* Copies a rectangle whose x0 and x1 are multiples of 4, one plane at a
+   time. */
+static void blit(unsigned x0, unsigned y0, unsigned x1, unsigned y1)
+{
+    unsigned p, y, x;
+
+    for (p = 0; p < 4; p++) {
+        unsigned shift = 4 * p;
+
+        vid_outw(SEQ, (0x100u << p) | 2);
+        for (y = y0; y < y1; y++) {
+            const unsigned char __far *s = gfx_buf + y * GFX_W + x0;
+            unsigned char __far *d = VMEM((GFX_TOP + y) * LINE_BYTES + x0 / 4);
+
+            for (x = x0; x < x1; x += 4, s += 4) {
+                unsigned hi = pair_planes[(s[0] << 4 & 0xF0) | (s[1] & 0x0F)];
+                unsigned lo = pair_planes[(s[2] << 4 & 0xF0) | (s[3] & 0x0F)];
+
+                *d++ = (unsigned char)((hi >> shift & 15) << 4 |
+                                       (lo >> shift & 15));
+            }
+        }
+    }
+    vid_outw(SEQ, 0x0F02);              /* all planes, as the BIOS sets */
+}
+
+void gfx_flush(void)
+{
+    unsigned i;
+
+    if (all_dirty)
+        blit(0, 0, GFX_W, GFX_H);
+    else
+        for (i = 0; i < nrects; i++)
+            blit(rects[i].x0, rects[i].y0, rects[i].x1, rects[i].y1);
+    nrects = 0;
+    all_dirty = 0;
+}
+
+void gfx_text(unsigned col, unsigned row, const char *s,
+              unsigned char fg, unsigned char bg)
+{
+    unsigned p, r;
+
+    if (row >= GFX_ROWS)
+        return;
+    for (; *s != '\0' && col < GFX_COLS; s++, col++) {
+        unsigned char c = (unsigned char)*s;
+        const unsigned char __far *g =
+            c < 0x80 ? font_lo + c * 8 : font_hi + (c - 0x80) * 8;
+
+        for (p = 0; p < 4; p++) {
+            unsigned char on = (unsigned char)(fg >> p & 1 ? 0xFF : 0);
+            unsigned char off = (unsigned char)(bg >> p & 1 ? 0xFF : 0);
+
+            vid_outw(SEQ, (0x100u << p) | 2);
+            for (r = 0; r < 8; r++)
+                *VMEM((row * 8 + r) * LINE_BYTES + col) =
+                    (unsigned char)((g[r] & on) | (~g[r] & off));
+        }
+    }
+    vid_outw(SEQ, 0x0F02);
+}
+
+/* The header: "AGI16CAP", the format (1), the width and height in
+   pixels, the BIOS mode and the number of planes, little-endian; then
+   each plane's 8,000 bytes, plane 0 first. */
+static const unsigned char cap_header[16] = {
+    'A', 'G', 'I', '1', '6', 'C', 'A', 'P',
+    1, 0, 0x40, 0x01, 0xC8, 0x00, MODE_EGA, 4
+};
+
+/* Writes n bytes from adapter memory (video memory, or the ROM font)
+   through a buffer in conventional memory: DOS may hand a whole-sector
+   write's buffer to the disk controller's DMA, which cannot be relied on
+   to read the EGA's planes or an adapter's ROM. */
+static void write_staged(int h, const unsigned char __far *src, unsigned n,
+                         const char *path)
+{
+    static unsigned char chunk[400];
+
+    while (n > 0) {
+        unsigned k = n < sizeof chunk ? n : sizeof chunk;
+
+        _fmemcpy(chunk, src, k);
+        dosio_write(h, chunk, k, path);
+        src += k;
+        n -= k;
+    }
+}
+
+void gfx_capture(const char *path)
+{
+    int h = dosio_create(path);
+    unsigned p, off;
+
+    dosio_write(h, cap_header, sizeof cap_header, path);
+    for (p = 0; p < 4; p++) {
+        for (off = 0; off < PLANE_BYTES; off += 400) {
+            /* read plane p, chosen again for each piece in case anything
+               used the Graphics Controller while DOS was writing */
+            vid_outw(GC, (p << 8) | 4);
+            write_staged(h, VMEM(off), 400, path);
+        }
+    }
+    vid_outw(GC, 0x0004);               /* read plane 0, as the BIOS sets */
+    dosio_close(h, path);
+}
+
+/* /gfxtest (docs/ARCHITECTURE.md, "Framebuffer captures"): the patterns
+   and rectangles below are repeated in scripts/check-captures, which
+   expands them into planes independently and compares. */
+
+static unsigned char pattern_a(unsigned x, unsigned y)
+{
+    return (unsigned char)((((x >> 2) + (y >> 3)) & 15) |
+                           (((x + y) & 15) << 4));
+}
+
+static unsigned char pattern_b(unsigned x, unsigned y)
+{
+    return (unsigned char)(((x ^ y) & 15) | 0xF0);
+}
+
+static void fill(unsigned char (*pat)(unsigned, unsigned))
+{
+    unsigned x, y;
+
+    for (y = 0; y < GFX_H; y++)
+        for (x = 0; x < GFX_W; x++)
+            gfx_buf[y * GFX_W + x] = pat(x, y);
+}
+
+static void name(char *buf, const char *prefix, const char *suffix)
+{
+    strcpy(buf, prefix);
+    strcat(buf, suffix);
+}
+
+void gfx_test(const char *prefix)
+{
+    char path[16];
+    int h;
+    unsigned i;
+
+    gfx_install();
+    /* 1: pattern A everywhere; then pattern B in the buffer, but only
+       five rectangles redrawn: two that overlap once widened (merged),
+       one clipped at the corner, a single pixel, a full-width line */
+    fill(pattern_a);
+    gfx_dirty_all();
+    gfx_flush();
+    fill(pattern_b);
+    gfx_dirty(5, 7, 3, 10);
+    gfx_dirty(6, 12, 20, 2);
+    gfx_dirty(157, 160, 10, 20);
+    gfx_dirty(81, 100, 1, 1);
+    gfx_dirty(0, 140, 160, 1);
+    gfx_flush();
+    gfx_text(0, 0, "AGI16 status line 0123456789", 15, 4);
+    gfx_text(36, 24, "Hi\x80\xff" "clipped", 14, 0);
+    name(path, prefix, "1.CAP");
+    gfx_capture(path);
+    /* 2: pattern A in the buffer, 8 separate rectangles redrawn */
+    fill(pattern_a);
+    for (i = 0; i < 8; i++)
+        gfx_dirty(i * 16 + 1, i * 16, 2, 3);
+    gfx_flush();
+    name(path, prefix, "2.CAP");
+    gfx_capture(path);
+    /* 3: a ninth: the whole area is redrawn */
+    for (i = 0; i < 9; i++)
+        gfx_dirty(i * 16 + 1, i * 16, 2, 3);
+    gfx_flush();
+    name(path, prefix, "3.CAP");
+    gfx_capture(path);
+    /* the ROM font the text used, for the expansion on the host */
+    name(path, prefix, ".FNT");
+    h = dosio_create(path);
+    write_staged(h, font_lo, 1024, path);
+    write_staged(h, font_hi, 1024, path);
+    dosio_close(h, path);
+    machine_restore();
+    exit(EXIT_OK);
+}

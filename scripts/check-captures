@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Check the framebuffer captures that agi16 /gfxtest:P writes.
+
+usage: scripts/check-captures PREFIX
+       scripts/check-captures --blank FILE
+
+PREFIX is the path of the files /gfxtest:P wrote: PREFIX1.CAP to
+PREFIX3.CAP, and PREFIX.FNT (the ROM 8x8 font agi16 drew its text with,
+characters 00h-FFh, 8 bytes each). This script builds what each screen
+must be, pixel by pixel, from the test's description (src/gfx_ega.c,
+gfx_test: the same patterns and text, and the rectangles it must have
+redrawn, worked out by hand below), then expands the
+pixels into mode 0Dh's four planes itself, and compares them with the
+captures (docs/ARCHITECTURE.md, "Framebuffer captures"). It shares no
+code with agi16's blitter: AGI pixels are doubled, colour n is EGA
+colour n, plane p holds bit p of each pixel's colour, bit 7 the
+leftmost pixel.
+
+--blank FILE checks a capture of a screen with nothing drawn on it: all
+four planes zero.
+
+Exits 0 if every capture matches, 1 with the first difference if not.
+This is a host-side test tool. It is not part of agi16.exe.
+"""
+
+import sys
+
+W, H = 160, 168             # the game area, in AGI pixels
+TOP = 8                     # its first screen line (src/gfx.h)
+SW, SH = 320, 200
+RECTS = 8                   # src/gfx.h, GFX_RECTS
+HEADER = b"AGI16CAP" + bytes([1, 0, 0x40, 0x01, 0xC8, 0x00, 0x0D, 4])
+PLANE = 8000
+
+
+def pattern_a(x, y):
+    return (((x >> 2) + (y >> 3)) & 15) | (((x + y) & 15) << 4)
+
+
+def pattern_b(x, y):
+    return ((x ^ y) & 15) | 0xF0
+
+
+def redraw(screen, buf, rects):
+    """Copy the buffer's visual nibbles into the game area screen, in the
+    rectangles (x0, y0, x1, y1), x1 and y1 exclusive."""
+    for x0, y0, x1, y1 in rects:
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                screen[y][x] = buf[y][x] & 15
+
+
+ALL = [(0, 0, W, H)]
+
+# What agi16 must have redrawn on each screen, worked out by hand from
+# the rule in src/gfx.h (x widened to multiples of 4, overlapping
+# rectangles merged, more than RECTS: everything), not computed by
+# repeating it, so that a mistake in the rule as coded cannot hide here.
+# Screen 1 marks (x, y, w, h):
+#   (5, 7, 3, 10)      x 4-8,   y 7-17
+#   (6, 12, 20, 2)     x 4-28,  y 12-14: overlaps the first; merged into
+#                      their bounding box, x 4-28, y 7-17
+#   (157, 160, 10, 20) clipped and widened: x 156-160, y 160-168
+#   (81, 100, 1, 1)    x 80-84, y 100-101
+#   (0, 140, 160, 1)   x 0-160, y 140-141
+SCREEN1 = [(4, 7, 28, 17), (156, 160, 160, 168), (80, 100, 84, 101),
+           (0, 140, 160, 141)]
+# Screen 2: (16i + 1, 16i, 2, 3) for i 0-7, each widened to x 16i-16i+4
+SCREEN2 = [(16 * i, 16 * i, 16 * i + 4, 16 * i + 3) for i in range(8)]
+# Screen 3: the same nine times: the ninth makes it everything
+SCREEN3 = ALL
+
+
+def fill(pat):
+    return [[pat(x, y) for x in range(W)] for y in range(H)]
+
+
+def text(pixels, font, col, row, s, fg, bg):
+    for c in s:
+        if col >= 40:
+            break
+        for r in range(8):
+            bits = font[c * 8 + r]
+            for b in range(8):
+                on = bits >> (7 - b) & 1
+                pixels[row * 8 + r][col * 8 + b] = fg if on else bg
+        col += 1
+
+
+def planes(pixels):
+    out = [bytearray(PLANE) for _ in range(4)]
+    for line in range(SH):
+        for x in range(SW):
+            c = pixels[line][x]
+            for p in range(4):
+                if c >> p & 1:
+                    out[p][line * 40 + x // 8] |= 0x80 >> (x % 8)
+    return out
+
+
+def screen_pixels(game, texts, font):
+    pixels = [[0] * SW for _ in range(SH)]
+    for y in range(H):
+        for x in range(W):
+            pixels[TOP + y][2 * x] = pixels[TOP + y][2 * x + 1] = game[y][x]
+    for t in texts:
+        text(pixels, font, *t)
+    return pixels
+
+
+def compare(path, want):
+    try:
+        data = open(path, "rb").read()
+    except OSError as e:
+        return "%s: %s" % (path, e.strerror)
+    if len(data) != len(HEADER) + 4 * PLANE:
+        return "%s: %d bytes, expected %d" % (path, len(data),
+                                             len(HEADER) + 4 * PLANE)
+    if data[:len(HEADER)] != HEADER:
+        return "%s: bad header %s" % (path, data[:len(HEADER)].hex())
+    for p in range(4):
+        got = data[len(HEADER) + p * PLANE:len(HEADER) + (p + 1) * PLANE]
+        for i in range(PLANE):
+            if got[i] != want[p][i]:
+                return ("%s: plane %d, line %d, pixels %d-%d: %02X, "
+                        "expected %02X" % (path, p, i // 40, i % 40 * 8,
+                                           i % 40 * 8 + 7, got[i],
+                                           want[p][i]))
+    return None
+
+
+def gfxtest(prefix):
+    try:
+        font = open(prefix + ".FNT", "rb").read()
+    except OSError as e:
+        return ["%s.FNT: %s" % (prefix, e.strerror)]
+    if len(font) != 2048:
+        return ["%s.FNT: %d bytes, expected 2048" % (prefix, len(font))]
+    texts = [(0, 0, b"AGI16 status line 0123456789", 15, 4),
+             (36, 24, b"Hi\x80\xffclipped", 14, 0)]
+    game = [[0] * W for _ in range(H)]
+    errors = []
+
+    # 1: A everywhere, then B in the buffer, part of it redrawn
+    redraw(game, fill(pattern_a), ALL)
+    redraw(game, fill(pattern_b), SCREEN1)
+    shots = [screen_pixels(game, texts, font)]
+    # 2: A in the buffer, 8 separate rectangles redrawn
+    redraw(game, fill(pattern_a), SCREEN2)
+    shots.append(screen_pixels(game, texts, font))
+    # 3: all of it
+    redraw(game, fill(pattern_a), SCREEN3)
+    shots.append(screen_pixels(game, texts, font))
+
+    for n, pixels in enumerate(shots, 1):
+        err = compare("%s%d.CAP" % (prefix, n), planes(pixels))
+        if err:
+            errors.append(err)
+    return errors
+
+
+def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--blank":
+        err = compare(sys.argv[2], [bytes(PLANE)] * 4)
+        errors = [err] if err else []
+    elif len(sys.argv) == 2:
+        errors = gfxtest(sys.argv[1])
+    else:
+        sys.stderr.write(__doc__)
+        sys.exit(2)
+    for e in errors:
+        print(e)
+    sys.exit(1 if errors else 0)
+
+
+main()

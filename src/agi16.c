@@ -21,6 +21,7 @@
 #include "heap.h"
 #include "logic.h"
 #include "timer.h"
+#include "gfx.h"
 #include "res.h"
 #include "video.h"
 
@@ -54,16 +55,22 @@ static void usage(FILE *fp)
         "\n"
         "Test switches (docs/ARCHITECTURE.md):\n"
         "  /check         load and check every resource, list them, and exit\n"
-        "  /nogfx         run the game without video (logic only, for now)\n"
+        "  /nogfx         run the game without setting a video mode\n"
         "  /cycles:N      stop with status 0 after N interpreter cycles\n"
         "  /trace         print each logic command as it runs\n"
         "  /fast          run cycles back to back, ignoring the game's delay\n"
         "  /stats         at the end, print the cycles run and the ticks passed\n"
+        "  /capture:FILE  at the end, write a framebuffer capture to FILE\n"
         "  /errout        write diagnostics to standard output\n"
         "  /int24test[:HH]  test the critical-error handler with the INT 24h\n"
         "                 flags HH (hex; default 38), and exit\n"
         "  /timertest     test installing and restoring the timer, and exit\n"
+        "  /gfxtest:P     draw the test screens, capture them to P1.CAP-P3.CAP\n"
+        "                 and the font to P.FNT, and exit\n"
         "  /fault:read:N  make the Nth file read meet a critical error\n"
+        "  /fault:write:N make the Nth file write meet a critical error\n"
+        "  /fault:full:N  make the Nth file write find the disk full\n"
+        "  /fault:close:N make the Nth close of a written file fail\n"
         "  /fault:atexit  make registering the exit handler fail\n", fp);
 }
 
@@ -146,10 +153,26 @@ static void check_all(void)
     fputs(" bytes\n", stdout);
 }
 
+/* /fault:KIND:N: N, from 1 to 65,535, after prefix characters of a.
+   Reports a usage error and returns 0 if it is not. */
+static int fault_count(const char *a, unsigned prefix, unsigned *n)
+{
+    char *end;
+    unsigned long v = strtoul(a + prefix, &end, 10);
+
+    if (*end != '\0' || end == a + prefix || v == 0 || v > 65535u) {
+        bad_arg("bad fault count", a);
+        return 0;
+    }
+    *n = (unsigned)v;
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = NULL;
     int check = 0, int24test = -1, timertest = 0, nogfx = 0;
+    const char *gfxtest = NULL;
     unsigned long cycles = 0;
     int i;
 
@@ -197,19 +220,27 @@ int main(int argc, char **argv)
                 return EXIT_USAGE;
             }
             int24test = (int)n;
+        } else if (strnicmp(a, "/capture:", 9) == 0 && a[9] != '\0') {
+            gfx_capture_path = a + 9;
+        } else if (strnicmp(a, "/gfxtest:", 9) == 0 && a[9] != '\0' &&
+                   strlen(a + 9) <= 6) {
+            gfxtest = a + 9;
         } else if (stricmp(a, "/timertest") == 0) {
             timertest = 1;
         } else if (stricmp(a, "/fault:atexit") == 0) {
-            timer_fault_atexit = 1;
+            machine_fault_atexit = 1;
         } else if (strnicmp(a, "/fault:read:", 12) == 0) {
-            char *end;
-            unsigned long n = strtoul(a + 12, &end, 10);
-
-            if (*end != '\0' || n == 0 || n > 65535u) {
-                bad_arg("bad fault count", a);
+            if (!fault_count(a, 12, &dosio_fault_read))
                 return EXIT_USAGE;
-            }
-            dosio_fault_read = (unsigned)n;
+        } else if (strnicmp(a, "/fault:write:", 13) == 0) {
+            if (!fault_count(a, 13, &dosio_fault_write))
+                return EXIT_USAGE;
+        } else if (strnicmp(a, "/fault:full:", 12) == 0) {
+            if (!fault_count(a, 12, &dosio_fault_full))
+                return EXIT_USAGE;
+        } else if (strnicmp(a, "/fault:close:", 13) == 0) {
+            if (!fault_count(a, 13, &dosio_fault_close))
+                return EXIT_USAGE;
         } else if (a[0] == '-' || a[0] == '/') {
             bad_arg("unrecognized option", a);
             return EXIT_USAGE;
@@ -239,13 +270,15 @@ int main(int argc, char **argv)
     }
     if (nogfx) {
         res_init(dir);
-        logic_run_nogfx(cycles);
+        logic_run(cycles, 0);
     }
     if (!vid_has_ega()) {
         fputs("agi16: an EGA or VGA adapter is required\n", stderr);
         return EXIT_USAGE;
     }
+    if (gfxtest != NULL)
+        gfx_test(gfxtest);
     res_init(dir);
-    fputs("agi16: the interpreter is not implemented yet\n", stderr);
-    return EXIT_USAGE;
+    logic_run(cycles, 1);
+    return EXIT_OK;                     /* not reached */
 }

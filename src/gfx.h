@@ -1,0 +1,66 @@
+/*
+ * gfx.h - the display: the packed buffer, dirty rectangles, blitting,
+ * text and captures (docs/ARCHITECTURE.md, "Compositing and buffer
+ * ownership"; docs/HARDWARE.md, "Graphics")
+ *
+ * The interface does not depend on the adapter. src/gfx_ega.c is the
+ * EGA/VGA implementation (mode 0Dh); a CGA one would provide the same
+ * functions.
+ */
+
+#ifndef AGI16_GFX_H
+#define AGI16_GFX_H
+
+#define GFX_W      160          /* the logical screens, in AGI pixels */
+#define GFX_H      168
+#define GFX_TOP    8            /* the game area's first screen line,
+                                   below the status line (to be
+                                   confirmed against 2.936) */
+#define GFX_COLS   40           /* the text grid, 8x8 cells */
+#define GFX_ROWS   25
+#define GFX_RECTS  8            /* more dirty rectangles: redraw it all */
+
+/* The packed buffer: one byte per AGI pixel, row by row; the low nibble
+   the visual colour, the high nibble the priority screen's value. From
+   the heap (26,880 bytes), allocated by gfx_install and never freed. */
+extern unsigned char __far *gfx_buf;
+
+/* Allocates the packed buffer (cleared), records the mode in use, then
+   sets mode 0Dh, setting MC_VIDEO in machine_changed first. Call after timer_install (docs/HARDWARE.md,
+   "Installation and restoration"). */
+void gfx_install(void);
+
+/* Puts back the mode gfx_install found, if MC_VIDEO is set, and clears
+   it. A BIOS call only, no DOS call. Called by machine_restore(). */
+void gfx_restore(void);
+
+/* Marks a rectangle of the game area (AGI pixels) as changed. It is
+   clipped to the game area and widened to multiples of 4 pixels in x
+   (one EGA byte per plane); a rectangle that overlaps one already
+   recorded is merged with it (their bounding box), again until it
+   overlaps none; beyond GFX_RECTS, the whole area is redrawn. */
+void gfx_dirty(unsigned x, unsigned y, unsigned w, unsigned h);
+void gfx_dirty_all(void);
+
+/* Copies the dirty rectangles from the packed buffer to the screen. */
+void gfx_flush(void);
+
+/* Draws s in video memory only, in the ROM 8x8 font, from text cell
+   (col, row), in colours fg on bg; characters past column 39 are not
+   drawn. */
+void gfx_text(unsigned col, unsigned row, const char *s,
+              unsigned char fg, unsigned char bg);
+
+/* Writes a framebuffer capture of video memory to path
+   (docs/ARCHITECTURE.md, "Framebuffer captures"). */
+void gfx_capture(const char *path);
+
+/* /capture:FILE: written at the end of the run, before the mode is
+   restored; NULL for none. */
+extern const char *gfx_capture_path;
+
+/* /gfxtest:P: draws the test screens and writes P1.CAP, P2.CAP, P3.CAP
+   and P.FNT (docs/ARCHITECTURE.md), then exits. */
+void gfx_test(const char *prefix);
+
+#endif

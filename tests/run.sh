@@ -141,8 +141,8 @@ call run 4 --bogus
 call run 5 one two
 rem --- adapter detection
 call run 6 --info
-rem --- a game loads, but the interpreter is not written yet
-call run 7 hello
+rem --- a game runs in mode 0Dh (nothing is drawn yet), and is captured
+call run 7 /cycles:3 /capture:H.CAP hello
 rem --- no game in the current directory
 call run 8 /errout
 rem --- critical errors (docs/HARDWARE.md): the handler under DOS 5.0,
@@ -179,6 +179,19 @@ call run 48 /nogfx /cycles:1 /trace control
 rem --- the 60 Hz timer: 31 cycles at v10 = 2, then back to back
 call run 49 /nogfx /cycles:31 /stats world
 call run 87 /nogfx /cycles:31 /stats /fast world
+rem --- video: the test screens, timing with video, a data error in mode 0Dh
+call run 16 /gfxtest:G
+call run 17 /cycles:3 /stats world
+call run 19 /gfxtest:TOOLONG
+rem --- the capture failing, with the timer and mode 0Dh in: a path that
+rem --- cannot be created, a critical error on a write, a full disk, and
+rem --- the close failing
+call run 24 /cycles:2 /errout /capture:NODIR\X.CAP world
+call run 25 /cycles:2 /errout /capture:W.CAP /fault:write:3 world
+call run 26 /cycles:2 /errout /capture:W.CAP /fault:full:1 world
+call run 27 /cycles:2 /errout /capture:W.CAP /fault:close:1 world
+rem --- the exit safeguard failing on the video-only path
+call run 94 /errout /fault:atexit /gfxtest:F
 rem --- malformed input
 EOS
 step=50
@@ -192,6 +205,7 @@ for case in $runfail; do
     step=$((step + 1))
 done
 printf 'call run 86 /check /errout bad\\lbigsaid\n' >> ega.bat
+printf 'call run 18 /cycles:2 /errout bad\\robj\n' >> ega.bat
 
 cat > cga.bat <<'EOS'
 @echo off
@@ -199,6 +213,8 @@ call run 20 --info
 call run 21 
 rem --- /check sets no video mode, so it runs without EGA
 call run 22 /check hello
+rem --- the video test needs EGA too
+call run 23 /gfxtest:C
 EOS
 
 cat > min.bat <<'EOS'
@@ -213,6 +229,11 @@ call run 33 /check /errout /fault:read:8 hello
 rem --- the largest fixture in 256 KB on an 8086
 call run 34 /check world
 call run 35 /nogfx /cycles:3 world
+rem --- mode 0Dh on an EGA 8086
+call run 39 /gfxtest:M
+call run 28 /cycles:3 /capture:M.CAP world
+call run 29 /cycles:2 /errout /capture:W2.CAP /fault:write:3 world
+call run 93 /cycles:31 /stats world
 call run 36 /nogfx /cycles:31 /stats world
 EOS
 
@@ -427,8 +448,9 @@ EGA: yes
 EOS
 
 # a game loads, but the interpreter is not written yet
-rc 7 1
+rc 7 0
 expect 7 < /dev/null
+blank_capture 7 H.CAP
 rc 8 2
 expect 8 <<'EOS'
 agi16: LOGDIR: not found (is this an AGI v2 game directory?)
@@ -693,6 +715,55 @@ timing_check 49 31 180 183
 rc 87 0
 timing_check 87 31 0 30
 
+# capture_check STEP PREFIX: the /gfxtest captures match the host's own
+# expansion of the test screens (scripts/check-captures)
+capture_check() {
+    if out=$(python3 -I "$top/scripts/check-captures" "$work/$2" 2>&1); then
+        ok
+    else
+        not_ok "step $1: $out"
+    fi
+}
+
+# blank_capture STEP FILE: a capture of a screen with nothing drawn
+blank_capture() {
+    if out=$(python3 -I "$top/scripts/check-captures" --blank "$work/$2" 2>&1); then
+        ok
+    else
+        not_ok "step $1: $out"
+    fi
+}
+
+rc 16 0
+expect 16 < /dev/null
+capture_check 16 G
+# with video, 3 cycles at v10 = 2: 2 waits of 6 ticks
+rc 17 0
+timing_check 17 3 12 15
+rc 19 1
+expect 19 < /dev/null
+rc 24 2
+expect 24 <<'EOS'
+agi16: NODIR\X.CAP: DOS error 3 while creating
+EOS
+rc 25 2
+expect 25 <<'EOS'
+agi16: W.CAP: write fault (critical error 0x0A) while writing
+EOS
+rc 26 2
+expect 26 <<'EOS'
+agi16: W.CAP: the disk is full
+EOS
+rc 27 2
+expect 27 <<'EOS'
+agi16: W.CAP: DOS error 6 while closing
+EOS
+rc 94 3
+expect 94 <<'EOS'
+agi16: cannot register the exit handler
+EOS
+if [ -e F1.CAP ]; then not_ok "step 94: wrote F1.CAP"; else ok; fi
+
 # malformed input: status 2, and the message naming the problem. The
 # resources before the bad one are listed first.
 malformed_expect() {
@@ -770,6 +841,12 @@ rc 86 2
 expect 86 <<EOS
 $(malformed_expect lbigsaid)
 EOS
+# the same run-time error in mode 0Dh: the message in text mode, and the
+# mode restored (the state check)
+rc 18 2
+expect 18 <<EOS
+$(malformed_expect robj)
+EOS
 
 # CGA: no EGA, so agi16 refuses to run
 rc 20 0
@@ -781,6 +858,9 @@ EGA: no
 EOS
 rc 21 1
 expect 21 < /dev/null
+rc 23 1
+expect 23 < /dev/null
+if [ -e C1.CAP ]; then not_ok "step 23: wrote C1.CAP without EGA"; else ok; fi
 rc 22 0
 expect 22 <<'EOS'
 logic 0: 34 bytes
@@ -844,6 +924,21 @@ $(world_check)
 EOS
 rc 35 0
 expect 35 < /dev/null
+rc 39 0
+expect 39 < /dev/null
+capture_check 39 M
+rc 28 0
+expect 28 < /dev/null
+blank_capture 28 M.CAP
+# DOS 2.x: the write's critical error is not reported by DOS; dosio
+# notices it all the same
+rc 29 2
+expect 29 <<'EOS'
+agi16: W2.CAP: write fault (critical error 0x0A) while writing
+EOS
+# with video on the 8086: the mode set is outside the measured interval
+rc 93 0
+timing_check 93 31 180 189
 # the same at XT speed: the 8086 at cycles=300 takes a few ticks more
 rc 36 0
 timing_check 36 31 180 189
