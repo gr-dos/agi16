@@ -358,6 +358,16 @@ polling is enough. It works on every machine and leaves INT 9 alone.
 `set.key` needs both the ASCII code and the scan code, which INT 16h
 provides. Joystick and mouse support come later.
 
+`src/kbd.asm` uses function 01h, which reports a waiting key with ZF
+(libc16's `int86` does not return the flags), and function 00h, which
+works on every keyboard; the enhanced keyboard's separate arrow keys
+come through it with ASCII code E0h, which agi16 treats as 0. A
+Ctrl-Break makes the BIOS put 0000h in the buffer, and agi16 stops when
+it reads it, at the next poll: the main loop makes no DOS call, so
+waiting for DOS's own INT 23h would not do. (DOS also notices the break
+at its next call, and libc16's SIGINT handler gives the same exit.)
+The tests type real keys with DOSBox-X's `AUTOTYPE`.
+
 ## Testing the advertised minimum
 
 | Run | How | Checks |

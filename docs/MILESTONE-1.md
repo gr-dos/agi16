@@ -137,15 +137,15 @@ ARCHITECTURE.md, "Test design".
       `tests/run.sh`.
 - [ ] `debug`: `/keys`, `/cycles`, `/dump`, `/capture`, `/fast`,
       `/nogfx`; the dump format document; `scripts/dump-diff`.
-      *`/cycles`, `/capture`, `/fast` and `/nogfx` are in; `/dump`
-      writes format 1's plane, variable and flag sections; `/keys` and
-      `scripts/dump-diff` are still to come.*
+      *`/cycles`, `/capture`, `/fast`, `/nogfx` and `/keys` are in;
+      `/dump` writes format 1's plane, variable, flag and object
+      sections, a record at each key script `dump` line;
+      `scripts/dump-diff` is still to come.*
 - [ ] `main`: exit statuses, and `machine_restore()` with the
       installation bitmask and INT 23h. *The statuses, the bitmask and
       the Ctrl-Break handler are in; each module adds its restore step
-      (the timer's is in). Ctrl-Break still needs a test, and the main
-      loop makes no DOS call, so a Ctrl-Break is not noticed until one is
-      made: `input` must check for it each cycle.*
+      (the timer's is in). `input` notices Ctrl-Break at each poll;
+      tested with a key script, with video.*
 - [x] `dosio` and the INT 24h handler (never Abort or Retry); the CI
       check that file I/O goes only through `dosio`; `/int24test` and
       `/fault:read:N`.
@@ -156,8 +156,7 @@ ARCHITECTURE.md, "Test design".
       fixtures (`scripts/make-malformed`).
 - [ ] `logic`: the load-time bytecode scan; the dispatcher; the M1
       commands, tests and control codes; the call depth limit. *Done
-      except the commands that belong to other modules (pictures,
-      objects, text, input, sound), which are `[pending]` until those
+      except the commands that belong to other modules (text, sound), which are `[pending]` until those
       modules exist. `/nogfx`, `/cycles` and `/trace` run it.*
 - [x] `timer`: the INT 8 handler (60 Hz, BIOS chaining, EOI ownership),
       and the main loop with `v10`. The main loop's other steps (sound,
@@ -177,10 +176,13 @@ ARCHITECTURE.md, "Test design".
       priority, control lines, the horizon, and the compositing rules
       (ARCHITECTURE.md). *Normal motion and cycling, which is all the
       milestone's commands reach; ego moves by `v6`, which the arrow
-      keys will set with `input`. Checked against hand-authored state
-      and maps (`tests/expect/objs/`); the Questive `ego` walk is the
-      exit-criterion scenario once `input` and `/keys` exist.*
-- [ ] `input`: INT 16h and `set.key`.
+      keys set. Checked against hand-authored state and maps
+      (`tests/expect/objs/`).*
+- [x] `input`: INT 16h and `set.key`. *The arrow keys, `set.key`
+      controllers, `v19` and Ctrl-Break, with `/keys`; the Questive
+      `ego` walk is driven by a key script (step 180), and real keys by
+      DOSBox-X's `AUTOTYPE` (step 185). The input line comes with
+      `text`.*
 - [ ] `snd`: PC speaker playback; `snd_lock` with saved FLAGS;
       publishing, detaching and instance-tagged completion; stopping
       before freeing; the replacement, stop, room transition and exit

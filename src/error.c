@@ -93,3 +93,10 @@ void err_end(int status)
     fputs("\n", errfp);
     exit(status);
 }
+
+void err_break(void)
+{
+    err_begin();
+    err_str("stopped by Ctrl-Break");
+    err_end(EXIT_BREAK);
+}

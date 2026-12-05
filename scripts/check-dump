@@ -4,6 +4,7 @@
 usage: scripts/check-dump MAP DUMP
        scripts/check-dump --state CYCLE VARS FLAGS DUMP
        scripts/check-dump --expect DUMP ITEM...
+       scripts/check-dump --records CYCLES DUMP
 
 MAP is a hand-authored expected map (tests/expect/pics/README.md), DUMP
 a file written by agi16's /dump. Exits 0 if both planes match, 1 with
@@ -17,6 +18,13 @@ like 2=1,7=128 (every other variable must be 0) and FLAGS a list like
 oN.FIELD=VALUE for object N's view, loop, cel, x, y, pri, dir, motion,
 step, steptime, cycletime or flags (bit 0 animated, 1 drawn, 2
 updating, 3 cycling; src/obj.h).
+
+--records checks the cycles of the file's records, in order: CYCLES is
+a list like 2,10,21.
+
+A DUMP of several records (the key script's dump lines; src/debug.c)
+names one as PATH@CYCLE, or PATH@CYCLE+ for the last, the end of the
+run, when a dump line had the same cycle.
 
 Either way, the dump must be complete: each required section once, with
 its length (scripts/picmap.py).
@@ -85,7 +93,24 @@ def expect(path, items):
     return errors
 
 
+def records(cycles, path):
+    try:
+        got = [c for c, _ in picmap.read_records(path)]
+    except (picmap.MapError, OSError) as e:
+        return [str(e)]
+    want = [int(c) for c in cycles.split(",")]
+    if got != want:
+        return ["%s: records of cycles %s, expected %s"
+                % (path, ",".join(map(str, got)), cycles)]
+    return []
+
+
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--records":
+        errors = records(sys.argv[2], sys.argv[3])
+        for e in errors:
+            print(e)
+        sys.exit(1 if errors else 0)
     if len(sys.argv) >= 3 and sys.argv[1] == "--expect":
         errors = expect(sys.argv[2], sys.argv[3:])
         for e in errors:

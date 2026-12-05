@@ -29,12 +29,17 @@ hello16's layout 3).
 
 ## Main loop (one interpreter cycle)
 
-1. Wait until `v10` twentieths of a second have passed since the last
-   cycle.
+1. Clear the controllers and `v19` (the key pressed). Wait until `v10`
+   twentieths of a second have passed since the last cycle, polling the
+   keyboard while waiting (step 3), as NAGI does, so that a key is taken
+   as soon as it comes.
 2. Consume a pending sound completion, and set the AGI flag if it
    belongs to the current playback instance (HARDWARE.md).
-3. Poll the keyboard. Apply `set.key` controllers, and in player control
-   map the arrow keys to ego's direction. Feed the input line.
+3. Poll the keyboard once more (`src/input.c`). A key that `set.key`
+   mapped sets its controller for the cycle; an arrow key sets `v6`,
+   ego's direction, or 0 if ego already has that direction (press to
+   start, press again to stop); any other key sets `v19`. Ctrl-Break
+   stops agi16 (status 4). Feed the input line.
 4. Update ego's direction from player input or program control.
 5. Run logic 0 from the top. It calls room logics, and `new.room` ends
    the cycle early.
@@ -242,13 +247,13 @@ agi16 has test-only switches that produce explicit, documented outputs.
 
 | Switch | Effect |
 |---|---|
-| `/keys:FILE` | read keystrokes from a script instead of the keyboard. Each line is a cycle number and an action: a key (ASCII and scan code), `dump`, or `capture` |
+| `/keys:FILE` | read keystrokes from a script instead of the keyboard (below, "The key script"). Each line is a cycle number and an action: a key (ASCII and scan code, or a name), `dump`, or `capture`. The keyboard is still read for Ctrl-Break |
 | `/cycles:N` | quit (status 0) after N cycles; N is at least 1 |
-| `/dump:FILE` | the logical dump file. Written at the end of the run (`quit` or `/cycles`), and at each `dump` line of the key script (when `/keys` arrives) |
-| `/capture:FILE` | the framebuffer capture file. Written at each `capture` line (when `/keys` arrives), and at the end of the run (`quit` or `/cycles`), after the last blit and before the mode is restored |
+| `/dump:FILE` | the logical dump file. Written at each `dump` line of the key script, and at the end of the run (`quit` or `/cycles`): a record each, one after another in the file |
+| `/capture:FILE` | the framebuffer capture file. Written at each `capture` line that names no file of its own, and at the end of the run (`quit` or `/cycles`), after the last blit and before the mode is restored |
 | `/fast` | ignore `v10` and run cycles back to back; the sound and timer still run |
 | `/stats` | at the end of a run, after the machine is restored, print the cycles run, the timer ticks and the BIOS ticks that passed (counted from after the start-up: the timer, and the mode set; each end of the interval is one interrupts-off snapshot of both clocks), so the tests can check the 60 Hz rate and the BIOS chaining; then the most picture fill spans pending at once, and the heap in use at the end |
-| `/nogfx` | run without setting a video mode (core-only tests). Without it, agi16 needs an EGA and runs the same loop in mode 0Dh. So far that is the logic interpreter, the timer and the display: logic 0 once per cycle, each cycle `v10` twentieths of a second after the last, `quit` at once with no prompt. Pictures and objects are drawn into the packed buffer either way (`/dump` shows them), and shown only with video. Until their modules are written, the milestone 1 commands for text, input and sound are traced as `[pending]` and otherwise skipped, with or without video |
+| `/nogfx` | run without setting a video mode (core-only tests). Without it, agi16 needs an EGA and runs the same loop in mode 0Dh. So far that is the logic interpreter, the timer and the display: logic 0 once per cycle, each cycle `v10` twentieths of a second after the last, `quit` at once with no prompt. Pictures and objects are drawn into the packed buffer either way (`/dump` shows them), and shown only with video. Until their modules are written, the milestone 1 commands for text and sound are traced as `[pending]` and otherwise skipped, with or without video |
 | `/trace` | print each logic command as it runs (below) |
 | `/check` | load every resource in the directory files, with all the load-time checks, list each with its length, then the `OBJECT` and `WORDS.TOK` counts and the peak heap use, and exit. It sets no video mode, so it needs no EGA |
 | `/errout` | write diagnostics to standard output instead of standard error, because the DOS test batches cannot redirect standard error |
@@ -285,6 +290,28 @@ square brackets and are not run:
     2 1:0006 print(m1) "Hello, World!" [pending]
     1 0:000D goto 0013
 
+### The key script
+
+`/keys:FILE` makes a run repeatable: the keys come from the script, by
+cycle, instead of the keyboard. One action a line, `CYCLE ACTION`, the
+cycles counted from 1 and in order; blank lines, and anything after a
+`#`, are skipped:
+
+| Line | Action |
+|---|---|
+| `N key A S` | in cycle N, the key with ASCII code A and scan code S, as INT 16h gives them (decimal, or hex with `0x`) |
+| `N key NAME` | the same for `up`, `down`, `left`, `right`, `home`, `end`, `pgup`, `pgdn`, `stop` (the keypad's 5), `enter`, `esc`, or `break` (Ctrl-Break, `0 0`) |
+| `N dump` | at the end of cycle N, after the screen is updated, a record in the `/dump` file |
+| `N capture [FILE]` | at the same point, a capture to FILE, or to the `/capture` file (not with `/nogfx`) |
+
+A cycle's keys are all taken at its start (step 3), before its dumps and
+captures, whatever their order in the script. The script is read and
+checked before anything changes; a bad one is a usage error (status 1)
+naming the file and line. `scripts/check-dump` and
+`scripts/check-captures` name a record of a file of several as
+`PATH@CYCLE`, or `PATH@CYCLE+` for the last, the end of the run, when a
+`dump` line has the same cycle.
+
 ### Logical dumps
 
 A logical dump is **explicitly serialized**: a documented, versioned
@@ -309,14 +336,17 @@ object from object 0: number, view, loop, cel, x and y (16 bits,
 signed), priority, direction, motion (0, normal), step size, step time,
 cycle time, flags (bit 0 animated, 1 drawn, 2 updating, 3 cycling), and
 a zero byte. The sound section comes with that module; a reader skips
-sections it does not know.
+sections it does not know. A dump file holds one record for each dump,
+one after another: each `dump` line of the key script, then the end of
+the run.
 `scripts/picmap.py` reads dumps strictly: each section once, and the four
 above all present with their lengths (`tests/host/dumps.sh`, run by
 `make check`, gives it bad dumps). `scripts/check-dump` compares their
 planes with the hand-authored maps in `tests/expect/pics/`, or checks
 the cycle, variables and flags (`--state`, against the `state` fixture),
 or named variables, flags and object fields (`--expect`, for the object
-tests, whose expected planes are in `tests/expect/objs/`).
+tests, whose expected planes are in `tests/expect/objs/`), or the cycles
+of a file's records (`--records`).
 
 **Fills.** Besides the hand-authored maps, the `FILL_CASES` pictures of
 `scripts/make-fixtures` (rooms, a comb, islands, a winding corridor,

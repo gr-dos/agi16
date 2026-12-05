@@ -3,7 +3,8 @@
 # The logical dump reader (scripts/picmap.py, used by scripts/check-dump
 # and scripts/check-fill) must accept a complete format-1 dump, with an
 # unknown extension section, and reject each incomplete or ambiguous
-# one. The dumps are built here, field by field, as src/debug.c writes
+# one, and pick the record named from a file of several (PATH@CYCLE,
+# PATH@CYCLE+). The dumps are built here, field by field, as src/debug.c writes
 # them. Run by `make check`.
 
 set -u
@@ -40,12 +41,27 @@ cases = {
     "version": head[:8] + (2).to_bytes(2, "little") + head[10:] + vis + pri
                + vars_ + flag,
 }
+good = cases["good"]
+head5 = head[:10] + (5).to_bytes(4, "little")
+# several records: cycles 1, 3 and 5; cycle 3 twice, the second the
+# last; and a good record followed by a cut-off one
+cases["three"] = (head[:10] + (1).to_bytes(4, "little") + vis + pri
+                  + sec(b"VARS", bytes(256)) + flag + good
+                  + head5 + vis + pri + vars_ + flag)
+cases["twice"] = good + good
+cases["tail"] = good + head5 + vis
+cases["twicefirst"] = good + head + vis + pri + sec(b"VARS", bytes(256)) + flag
 for name, data in cases.items():
     open(os.path.join(out, name + ".dmp"), "wb").write(data)
 PY
 
+# check NAME[@CYCLE[+]]
 check() {
-    python3 -I "$top/scripts/check-dump" --state 3 2=1 8 "$work/$1.dmp" >/dev/null 2>&1
+    case $1 in
+    *@*) f="$work/${1%%@*}.dmp@${1#*@}" ;;
+    *)   f="$work/$1.dmp" ;;
+    esac
+    python3 -I "$top/scripts/check-dump" --state 3 2=1 8 "$f" >/dev/null 2>&1
 }
 
 for good in good extension; do
@@ -64,6 +80,32 @@ for bad in duplicate missing short long cut magic version; do
         pass=$((pass + 1))
     fi
 done
+# several records: one must be named, and found once (or, with +, as
+# the last)
+for name in three@3 twice@3+; do
+    if check "$name"; then
+        pass=$((pass + 1))
+    else
+        echo "FAIL: $name: rejected"
+        fail=$((fail + 1))
+    fi
+done
+for name in three three@5 three@4 twice twice@3 tail tail@3 twicefirst@3+ \
+            three@x good@3+x; do
+    if check "$name"; then
+        echo "FAIL: $name: accepted"
+        fail=$((fail + 1))
+    else
+        pass=$((pass + 1))
+    fi
+done
+if python3 -I "$top/scripts/check-dump" --records 1,3,5 "$work/three.dmp" >/dev/null 2>&1 &&
+   ! python3 -I "$top/scripts/check-dump" --records 1,5 "$work/three.dmp" >/dev/null 2>&1; then
+    pass=$((pass + 1))
+else
+    echo "FAIL: --records"
+    fail=$((fail + 1))
+fi
 # and the state check itself: a wrong variable, flag or cycle
 for args in "4 2=1 8" "3 2=2 8" "3 2=1 9" "3 - 8" "3 2=1 -"; do
     set -- $args

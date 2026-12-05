@@ -65,6 +65,7 @@ static void usage(FILE *fp)
         "  /stats         at the end, print the cycles run and the ticks passed\n"
         "  /capture:FILE  at the end, write a framebuffer capture to FILE\n"
         "  /dump:FILE     at the end, write a logical dump to FILE\n"
+        "  /keys:FILE     take keys, dumps and captures from the script FILE\n"
         "  /errout        write diagnostics to standard output\n"
         "  /int24test[:HH]  test the critical-error handler with the INT 24h\n"
         "                 flags HH (hex; default 38), and exit\n"
@@ -115,9 +116,7 @@ static void info(void)
 static void __cdecl on_break(int sig)
 {
     (void)sig;
-    err_begin();
-    err_str("stopped by Ctrl-Break");
-    err_end(EXIT_BREAK);
+    err_break();
 }
 
 /* /check: load every resource in turn, and list them with their sizes,
@@ -229,6 +228,8 @@ int main(int argc, char **argv)
                 return EXIT_USAGE;
             }
             int24test = (int)n;
+        } else if (strnicmp(a, "/keys:", 6) == 0 && a[6] != '\0') {
+            debug_keys_path = a + 6;
         } else if (strnicmp(a, "/dump:", 6) == 0 && a[6] != '\0') {
             debug_dump_path = a + 6;
         } else if (strnicmp(a, "/capture:", 9) == 0 && a[9] != '\0') {

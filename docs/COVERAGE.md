@@ -60,7 +60,7 @@ any logic, and are covered by hand-written fixtures.
 | 9 | `has` | `i` | |
 | 10 | `obj.in.room` | `iv` | |
 | 11 | `posn` | `onnnn` | |
-| 12 | `controller` | `c` | M1: always false until `input` |
+| 12 | `controller` | `c` | M1: done |
 | 13 | `have.key` | — | |
 | 14 | `said` | variable | |
 | 15 | `compare.strings` | `ss` | |
@@ -238,7 +238,7 @@ argument (0 only in 2.089), and `print.at` / `print.at.v` take 4
 | 118 | 76 | `get.num` | `mv` |  |
 | 119 | 77 | `prevent.input` | — |  |
 | 120 | 78 | `accept.input` | — |  |
-| 121 | 79 | `set.key` | `nnc` | M1 |
+| 121 | 79 | `set.key` | `nnc` | M1: done |
 | 122 | 7A | `add.to.pic` | `nnnnnnn` |  |
 | 123 | 7B | `add.to.pic.v` | `vvvvvvv` |  |
 | 124 | 7C | `status` | — |  |

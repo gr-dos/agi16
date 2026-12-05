@@ -6,10 +6,33 @@
 #ifndef AGI16_DEBUG_H
 #define AGI16_DEBUG_H
 
-/* /dump:FILE: written at the end of the run; NULL for none. */
+/* /dump:FILE: written at each dump line of the key script and at the
+   end of the run; NULL for none. */
 extern const char *debug_dump_path;
 
-/* Writes a logical dump of the state at cycle to path. */
+/* Adds a record of the state at cycle to the dump file: the first call
+   creates it, later ones append. */
 void debug_dump(const char *path, unsigned long cycle);
+
+/* Closes the dump file, if a record was written. */
+void debug_dump_close(void);
+
+/* /keys:FILE (docs/ARCHITECTURE.md, "The key script"); NULL for none */
+extern const char *debug_keys_path;
+
+/* Reads and checks the key script, before anything changes; a bad one
+   is a usage error. video: whether capture lines can work. */
+void debug_keys_load(int video);
+
+/* The start of cycle n: the script's keys for it become available */
+void debug_cycle_begin(unsigned long n);
+
+/* The script's next key for this cycle (AH scan, AL ASCII), 0 if none
+   is left */
+int debug_keys_next(unsigned *ax);
+
+/* The end of the cycle, after the screen is updated: the script's dump
+   and capture lines for it */
+void debug_cycle_end(void);
 
 #endif

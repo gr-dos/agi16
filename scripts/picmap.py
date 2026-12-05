@@ -77,19 +77,19 @@ def read_map(path):
 REQUIRED = {"VIS ": W * H, "PRI ": W * H, "VARS": 256, "FLAG": 32}
 
 
-def read_dump(path):
-    """A dump's cycle and its sections, {tag: bytes}. A section may appear
-    only once, and the required ones must all be there, each with its
-    length."""
-    data = open(path, "rb").read()
-    if len(data) < 14 or data[:8] != b"AGI16DMP":
-        raise MapError("%s: not a dump" % path)
-    version = int.from_bytes(data[8:10], "little")
+def parse_record(path, data, pos):
+    """The record at data[pos:]: its cycle, its sections {tag: bytes},
+    and where the next record starts. A section may appear only once,
+    and the required ones must all be there, each with its length."""
+    if len(data) - pos < 14 or data[pos:pos + 8] != b"AGI16DMP":
+        raise MapError("%s: not a dump record at byte %d" % (path, pos))
+    version = int.from_bytes(data[pos + 8:pos + 10], "little")
     if version != 1:
         raise MapError("%s: format %d, expected 1" % (path, version))
-    cycle = int.from_bytes(data[10:14], "little")
-    sections, pos = {}, 14
-    while pos < len(data):
+    cycle = int.from_bytes(data[pos + 10:pos + 14], "little")
+    sections = {}
+    pos += 14
+    while pos < len(data) and data[pos:pos + 8] != b"AGI16DMP":
         if pos + 8 > len(data):
             raise MapError("%s: a section header is cut off" % path)
         tag = data[pos:pos + 4].decode("ascii", "replace")
@@ -106,7 +106,52 @@ def read_dump(path):
         if len(sections[tag]) != n:
             raise MapError("%s: section %r has %d bytes, expected %d"
                            % (path, tag, len(sections[tag]), n))
-    return cycle, sections
+    return cycle, sections, pos
+
+
+def read_records(path):
+    """Every record of a dump file, in order: [(cycle, sections)]."""
+    data = open(path, "rb").read()
+    if data[:8] != b"AGI16DMP":
+        raise MapError("%s: not a dump" % path)
+    records, pos = [], 0
+    while pos < len(data):
+        cycle, sections, pos = parse_record(path, data, pos)
+        records.append((cycle, sections))
+    return records
+
+
+def read_dump(path):
+    """A dump's cycle and its sections, {tag: bytes}. PATH@N names the
+    record of cycle N in a file of several (the key script's dump lines,
+    then the end of the run): it must be the only one of that cycle, or
+    the last, the end of the run, with @N+ (src/debug.c). Without @, the
+    file must hold one record."""
+    want, last = None, False
+    if "@" in path:
+        path, n = path.rsplit("@", 1)
+        if n.endswith("+"):
+            last, n = True, n[:-1]
+        if not n.isdigit():
+            raise MapError("%s: bad record cycle %r" % (path, n))
+        want = int(n)
+    records = read_records(path)
+    if want is None:
+        if len(records) != 1:
+            raise MapError("%s: %d records: name one with @CYCLE"
+                           % (path, len(records)))
+        return records[0]
+    match = [r for r in records if r[0] == want]
+    if last:
+        if not match or records[-1][0] != want:
+            raise MapError("%s: the last record is not of cycle %d"
+                           % (path, want))
+        return records[-1]
+    if len(match) != 1:
+        raise MapError("%s: %d records of cycle %d, expected 1 (@%d+ "
+                       "for the end of the run)"
+                       % (path, len(match), want, want))
+    return match[0]
 
 
 def dump_planes(path):

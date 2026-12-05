@@ -502,6 +502,11 @@ static void check_dir(void)
     }
 }
 
+unsigned obj_ego_dir(void)
+{
+    return nobjs != 0 ? objs[0].dir : 0;
+}
+
 void obj_cycle_before(void)
 {
     check_dir();
