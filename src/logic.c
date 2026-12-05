@@ -25,6 +25,8 @@
 #include "gfx.h"
 #include "pic.h"
 #include "debug.h"
+#include "obj.h"
+#include "view.h"
 
 #define OP_IF    0xFF
 #define OP_GOTO  0xFE
@@ -44,6 +46,10 @@
 #define A_SHOW_PIC   26
 #define A_DISCARD_PIC 27
 #define A_LOAD_VIEW  30
+#define A_ANIMATE_OBJ 33
+#define A_DRAW       35
+#define A_POSITION   37
+#define A_SET_VIEW   41
 #define A_QUIT      134
 
 /* Tests */
@@ -77,10 +83,6 @@ static unsigned long cycle;
 static int pending(unsigned char op)
 {
     switch (op) {
-    case 33:    /* animate.obj */
-    case 35:    /* draw */
-    case 37:    /* position */
-    case 41:    /* set.view */
     case 98:    /* load.sound */
     case 99:    /* sound */
     case 100:   /* stop.sound */
@@ -253,6 +255,8 @@ static void load(struct loaded *t, int kind, unsigned num)
             logic_scan(num, t[num].p, t[num].len);
         else if (kind == RES_PICTURE)
             pic_scan(num, t[num].p, t[num].len);
+        else if (kind == RES_VIEW)
+            view_scan(num, t[num].p, t[num].len);
     }
 }
 
@@ -547,8 +551,9 @@ static int condition(unsigned lnum, const unsigned char *code, unsigned *pc)
 
 /* new.room (the AGI Specs): the room's resources are discarded, except
    logic 0; v1 becomes the old room and v0 the new; f5 is set for the
-   next cycle; the new room's logic is loaded. What new.room does to
-   objects, sound and input comes with those modules. */
+   next cycle; the objects are reset (obj_new_room); the new room's logic
+   is loaded. What new.room does to sound and input comes with those
+   modules. */
 static void new_room(unsigned room)
 {
     unsigned i;
@@ -562,6 +567,7 @@ static void new_room(unsigned room)
     vars[V_PREV_ROOM] = vars[V_ROOM];
     vars[V_ROOM] = (unsigned char)room;
     flags[F_NEW_ROOM] = 1;
+    obj_new_room();
     load(logics, RES_LOGIC, room);
 }
 
@@ -691,9 +697,9 @@ static int run(unsigned num, unsigned depth)
         case A_DRAW_PIC: {
             unsigned n = vars[a[0]];
 
-            /* The objects are erased first and redrawn after, when the
-               object module arrives (ARCHITECTURE.md, "Picture
-               changes"). */
+            /* The objects are erased first and drawn again after
+               (ARCHITECTURE.md, "Picture changes"); until show.pic,
+               nothing reaches the screen. */
             if (pictures[n].p == NULL) {
                 logic_error(num, off);
                 err_str("draw.pic: picture ");
@@ -701,10 +707,14 @@ static int run(unsigned num, unsigned depth)
                 err_str(" is not loaded");
                 err_end(EXIT_DATA);
             }
+            obj_pic_shown = 0;
+            obj_erase_all();
             pic_draw(n, pictures[n].p);
+            obj_draw_all();
             break;
         }
         case A_SHOW_PIC:
+            obj_pic_shown = 1;
             gfx_dirty_all();
             gfx_flush();
             break;
@@ -713,6 +723,31 @@ static int run(unsigned num, unsigned depth)
             break;
         case A_LOAD_VIEW:
             load(views, RES_VIEW, a[0]);
+            break;
+        case A_ANIMATE_OBJ:
+            obj_animate(a[0]);
+            break;
+        case A_SET_VIEW:
+            if (views[a[1]].p == NULL) {
+                logic_error(num, off);
+                err_str("set.view: view ");
+                err_uint(a[1]);
+                err_str(" is not loaded");
+                err_end(EXIT_DATA);
+            }
+            obj_set_view(a[0], a[1], views[a[1]].p);
+            break;
+        case A_POSITION:
+            obj_position(a[0], a[1], a[2]);
+            break;
+        case A_DRAW:
+            if (!obj_draw(a[0])) {
+                logic_error(num, off);
+                err_str("draw: object ");
+                err_uint(a[0]);
+                err_str(" has no view");
+                err_end(EXIT_DATA);
+            }
             break;
         case A_QUIT:
             /* No prompt yet (the text module): quit at once. */
@@ -735,6 +770,7 @@ void logic_run(unsigned long max_cycles, int video)
     load(logics, RES_LOGIC, 0);
     flags[F_NEW_ROOM] = 1;
     gfx_alloc();
+    obj_init();
     timer_install();
     with_video = video;
     if (video)
@@ -750,8 +786,15 @@ void logic_run(unsigned long max_cycles, int video)
                    (unsigned long)vars[V_DELAY] * TICKS_PER_DELAY)
                 ;
         last = timer_ticks();
+        /* Steps 4-7: ego's direction, logic 0, the objects, the
+           screen */
+        obj_cycle_before();
         if (!run(0, 0))
             flags[F_NEW_ROOM] = 0;      /* a cycle without new.room */
+        vars[V_OBJ] = 0;
+        vars[V_OBJ_EDGE] = 0;
+        obj_cycle_after();
+        gfx_flush();
     }
     cycle--;                            /* the cycles that ran */
     finish();

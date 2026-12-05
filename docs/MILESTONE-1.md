@@ -173,9 +173,13 @@ ARCHITECTURE.md, "Test design".
       against 2.936.*
 - [ ] `text`: message windows, restored from the packed buffer; the quit
       prompt.
-- [ ] `view` and `obj`: cel drawing, mirroring, placement, motion,
+- [x] `view` and `obj`: cel drawing, mirroring, placement, motion,
       priority, control lines, the horizon, and the compositing rules
-      (ARCHITECTURE.md).
+      (ARCHITECTURE.md). *Normal motion and cycling, which is all the
+      milestone's commands reach; ego moves by `v6`, which the arrow
+      keys will set with `input`. Checked against hand-authored state
+      and maps (`tests/expect/objs/`); the Questive `ego` walk is the
+      exit-criterion scenario once `input` and `/keys` exist.*
 - [ ] `input`: INT 16h and `set.key`.
 - [ ] `snd`: PC speaker playback; `snd_lock` with saved FLAGS;
       publishing, detaching and instance-tagged completion; stopping

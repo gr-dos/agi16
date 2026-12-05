@@ -58,12 +58,17 @@ priority-screen value.
 |---|---|---|
 | Picture drawing (`draw.pic`, `overlay.pic`) | yes | yes |
 | `add.to.pic` | yes (the cel) | yes (the cel's priority, plus the optional control box) |
-| Animated objects (cels) | **yes** | **never** |
+| Animated objects (cels) | yes | the object's priority where a pixel is drawn over a priority of 3 or more; a control value (0-2) under a drawn pixel stays (NAGI) |
 | Text windows, menus, the status and input lines | never: drawn only to video memory | never |
 
-Animated objects never write the priority nibble, so control lines
-(priority values 0-3) and the priority bands survive any amount of
-sprite drawing. Priority tests always read the picture's own values.
+*Changed with `obj`:* this table first said animated objects never
+write the priority nibble. NAGI's objects do, so an object drawn later
+with a lower priority is hidden by an earlier one where they overlap,
+and agi16 follows NAGI (to be confirmed against 2.936 with two
+overlapping objects). Control lines still survive: a drawn pixel keeps
+a control value, and erasing puts every byte back. Movement checks run
+with the updating objects erased, so they see the picture and the
+stationary objects only.
 
 **Saved backgrounds.** Before an object's cel is drawn, the bytes of its
 rectangle in the packed buffer are copied into that object's save area
@@ -75,9 +80,10 @@ priority unchanged.
 **Order and overlaps.**
 - Objects are kept in two lists, as in AGI: *updating* objects and
   *stationary* ones (`stop.update`).
-- Each list is drawn in ascending priority order, then by ascending `y`,
-  and erased in exactly the reverse order. Saved backgrounds therefore
-  nest correctly however objects overlap.
+- Each list is drawn in ascending `y`, then by object number (NAGI; an
+  object with a fixed priority sorts by its band's top row, when
+  `set.priority` arrives), and erased in exactly the reverse order.
+  Saved backgrounds therefore nest correctly however objects overlap.
 - Each cycle erases and redraws the updating list. The stationary list
   is erased and redrawn only when one of its objects changes, or when an
   updating object's old or new rectangle intersects a stationary
@@ -95,8 +101,16 @@ from an older picture.
 **Pixel rule.** A cel pixel is drawn if it is not the cel's transparent
 colour, and the object's priority is at least the effective priority of
 that pixel. The effective priority is the high nibble, or, for a control
-value (0-3), the nearest priority band value below it. Lines 0-3 are
-resolved this way per the AGI Specs, and to be confirmed.
+value (0-2), the first value below it in the same column that is not
+0-2 (none: drawn). Water (3) counts as priority 3. This is NAGI's
+reading, and the AGI Specs' "nearest band below"; to be confirmed.
+
+**Mirrored cels.** A cel whose mirror bit is set is drawn flipped in
+every loop except the one its bits 4-6 name. 2.936 flips the cel in the
+loaded resource and records the loop it now faces, so with two loops
+sharing it the result is the same; agi16 never changes the resource, and
+with three or more loops sharing a cel it may differ (Questive
+describes the case; to be observed).
 
 **Dirty rectangles.** Each change records the union of an object's old
 and new rectangles. Before blitting, rectangles are widened to multiples
@@ -110,10 +124,11 @@ blitted. `draw.pic` changes the buffer alone; `show.pic` blits the whole
 game area. So after `draw.pic` without `show.pic`, a dump has the new
 picture while the screen still shows the old one (tests 118 and 119),
 and the end of a run blits only what is dirty, which `draw.pic` does not
-make. Once objects arrive, their dirty rectangles are blitted from the
-buffer, which would show pieces of a picture not yet shown; whether
-2.936 does the same is to be confirmed before `obj` relies on it. Text
-windows are drawn only to the screen (below).
+make. Object changes are not marked for the screen either, from
+`draw.pic` until `show.pic` (NAGI), so a picture not yet shown never
+shows through around a moving object: test 140 has ego walking on after
+an unshown `draw.pic`, and the screen keeps the old picture with ego
+where it last was. Text windows are drawn only to the screen (below).
 
 **Text windows.** A window, message box or menu is drawn only to video
 memory, over the game area, and its rectangle is recorded. While it is
@@ -139,7 +154,8 @@ loads is checked then.
 | Logic, at run time | every argument by its letter in COVERAGE.md: a message (`m`) exists in the logic, an object (`o`) is below `OBJECT`'s animated object count, an inventory item (`i`) below its item count, a string (`s`) below 24, a controller (`c`) below 50; the logic, picture, view or sound a command loads exists; `call` depth ≤ 32 (2.936's real limit to be observed). A command agi16 does not implement yet is also an error (status 2, "... is not implemented yet") | when executed |
 | Picture | ends with `FF` within the resource; every command `F0`-`FA` (a byte below `F0` where a command belongs, or `FB`-`FE`, is an error); `F0`, `F2` and `F9` have their argument byte, below `F0`; every other command's arguments are whole groups: a corner (`F4`, `F5`) or relative line (`F7`) has none or a whole first point, a line (`F6`) or fill (`F8`) whole points, a plot (`FA`) whole points, or whole texture-and-point triples after an `F9` with the splatter bit. NAGI stops quietly at a partial group; agi16 rejects the picture instead, so that `/check` reports it (2.936's handling is to be confirmed) | load |
 | Picture, while drawing | coordinates are clamped to 159 × 167 as they are read, so nothing is written outside the buffer (NAGI's behaviour, to be confirmed against 2.936); the fill's fixed span stack (1,024 spans) running out is a data error | `draw.pic` |
-| View | loop and cel offsets within the resource; cel width 1-160 and height 1-168; each RLE row stays within the cel width and the resource; a mirrored cel's source loop exists | load |
+| View | at least one loop, each with at least one cel; loop and cel offsets, and each cel's 3-byte header, within the resource; cel width 1-160 and height 1-168; each RLE row stays within the cel width and ends with `00` within the resource; a mirrored cel's source loop exists | load |
+| Objects, at run time | `set.view` of a view that is loaded; `draw` of an object with a view; `v6` (ego's direction) 0-8; an object being placed finds somewhere it can stand (2.936 would search for ever; agi16 stops once its search has passed the whole screen). Positions outside the screen are clipped when drawn, never written outside the buffer | when executed |
 | Sound | the four voice offsets within the resource; every voice ends with `FF FF` within the resource | load |
 | `OBJECT` | the item table within the file; every name in the name area (not the item table) and NUL-terminated within the file | start-up |
 | `WORDS.TOK` | every word decoded: within the file, at most 64 characters, starting with a letter, sharing no more characters than the word before; each letter's offset is the start of that letter's first word, the letters in order | start-up |
@@ -213,7 +229,7 @@ agi16 has test-only switches that produce explicit, documented outputs.
 | `/capture:FILE` | the framebuffer capture file. Written at each `capture` line (when `/keys` arrives), and at the end of the run (`quit` or `/cycles`), after the last blit and before the mode is restored |
 | `/fast` | ignore `v10` and run cycles back to back; the sound and timer still run |
 | `/stats` | at the end of a run, after the machine is restored, print the cycles run, the most picture fill spans pending at once (counted from after the start-up: the timer, and the mode set; each end of the interval is one interrupts-off snapshot of both clocks), the timer ticks and the BIOS ticks that passed, so the tests can check the 60 Hz rate and the BIOS chaining |
-| `/nogfx` | run without setting a video mode (core-only tests). Without it, agi16 needs an EGA and runs the same loop in mode 0Dh. So far that is the logic interpreter, the timer and the display: logic 0 once per cycle, each cycle `v10` twentieths of a second after the last, `quit` at once with no prompt. Pictures are drawn into the packed buffer either way (`/dump` shows them), and shown only with video. Until their modules are written, the milestone 1 commands for objects, text, input and sound are traced as `[pending]` and otherwise skipped, with or without video |
+| `/nogfx` | run without setting a video mode (core-only tests). Without it, agi16 needs an EGA and runs the same loop in mode 0Dh. So far that is the logic interpreter, the timer and the display: logic 0 once per cycle, each cycle `v10` twentieths of a second after the last, `quit` at once with no prompt. Pictures and objects are drawn into the packed buffer either way (`/dump` shows them), and shown only with video. Until their modules are written, the milestone 1 commands for text, input and sound are traced as `[pending]` and otherwise skipped, with or without video |
 | `/trace` | print each logic command as it runs (below) |
 | `/check` | load every resource in the directory files, with all the load-time checks, list each with its length, then the `OBJECT` and `WORDS.TOK` counts and the peak heap use, and exit. It sets no video mode, so it needs no EGA |
 | `/errout` | write diagnostics to standard output instead of standard error, because the DOS test batches cannot redirect standard error |
@@ -269,13 +285,19 @@ Format 1, as written now (`src/debug.c`): `AGI16DMP`, the format (16
 bits) and the cycle (32 bits), then sections of a 4-character tag, a
 32-bit length and the data: `VIS ` and `PRI ` (26,880 bytes each, a
 value a byte, row by row), `VARS` (256 bytes) and `FLAG` (32 bytes, flag
-n in bit n mod 8 of byte n / 8). The object and sound sections come with
-those modules; a reader skips sections it does not know.
+n in bit n mod 8 of byte n / 8), then `OBJS`, 16 bytes for each animated
+object from object 0: number, view, loop, cel, x and y (16 bits,
+signed), priority, direction, motion (0, normal), step size, step time,
+cycle time, flags (bit 0 animated, 1 drawn, 2 updating, 3 cycling), and
+a zero byte. The sound section comes with that module; a reader skips
+sections it does not know.
 `scripts/picmap.py` reads dumps strictly: each section once, and the four
 above all present with their lengths (`tests/host/dumps.sh`, run by
 `make check`, gives it bad dumps). `scripts/check-dump` compares their
 planes with the hand-authored maps in `tests/expect/pics/`, or checks
-the cycle, variables and flags (`--state`, against the `state` fixture).
+the cycle, variables and flags (`--state`, against the `state` fixture),
+or named variables, flags and object fields (`--expect`, for the object
+tests, whose expected planes are in `tests/expect/objs/`).
 
 **Fills.** Besides the hand-authored maps, the `FILL_CASES` pictures of
 `scripts/make-fixtures` (rooms, a comb, islands, a winding corridor,

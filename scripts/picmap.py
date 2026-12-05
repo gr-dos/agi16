@@ -115,6 +115,33 @@ def dump_planes(path):
             for tag in ("VIS ", "PRI ")]
 
 
+# The OBJS section's records (src/obj.h, obj_record): 16 bytes each
+OBJ_FIELDS = {"view": 1, "loop": 2, "cel": 3, "pri": 8, "dir": 9,
+              "motion": 10, "step": 11, "steptime": 12, "cycletime": 13,
+              "flags": 14}
+
+
+def dump_objects(path):
+    """A dump's objects: a list of {field: value}, from OBJS (an empty
+    list if there is none). x and y are signed."""
+    cycle, s = read_dump(path)
+    data = s.get("OBJS", b"")
+    if len(data) % 16 != 0:
+        raise MapError("%s: section 'OBJS' has %d bytes, not a multiple "
+                       "of 16" % (path, len(data)))
+    objs = []
+    for i in range(0, len(data), 16):
+        r = data[i:i + 16]
+        if r[0] != i // 16:
+            raise MapError("%s: object record %d is numbered %d"
+                           % (path, i // 16, r[0]))
+        o = {k: r[n] for k, n in OBJ_FIELDS.items()}
+        o["x"] = int.from_bytes(r[4:6], "little", signed=True)
+        o["y"] = int.from_bytes(r[6:8], "little", signed=True)
+        objs.append(o)
+    return objs
+
+
 def dump_state(path):
     """A dump's cycle, its 256 variables, and the set of flags set."""
     cycle, s = read_dump(path)

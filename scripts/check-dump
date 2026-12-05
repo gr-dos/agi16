@@ -3,6 +3,7 @@
 
 usage: scripts/check-dump MAP DUMP
        scripts/check-dump --state CYCLE VARS FLAGS DUMP
+       scripts/check-dump --expect DUMP ITEM...
 
 MAP is a hand-authored expected map (tests/expect/pics/README.md), DUMP
 a file written by agi16's /dump. Exits 0 if both planes match, 1 with
@@ -11,6 +12,11 @@ up to 10 differences (plane, x, y, found, expected) if not.
 --state checks the dump's cycle, variables and flags: VARS is a list
 like 2=1,7=128 (every other variable must be 0) and FLAGS a list like
 0,7,8 (every other flag must be clear); "-" for none.
+
+--expect checks only the items named: vN=VALUE, fN=0 or 1, or
+oN.FIELD=VALUE for object N's view, loop, cel, x, y, pri, dir, motion,
+step, steptime, cycletime or flags (bit 0 animated, 1 drawn, 2
+updating, 3 cycling; src/obj.h).
 
 Either way, the dump must be complete: each required section once, with
 its length (scripts/picmap.py).
@@ -48,7 +54,43 @@ def state(cycle, vars_, flags, path):
     return errors
 
 
+def expect(path, items):
+    try:
+        _, vars_, flags = picmap.dump_state(path)
+        objs = picmap.dump_objects(path)
+    except (picmap.MapError, OSError) as e:
+        return [str(e)]
+    errors = []
+    for item in items:
+        name, want = item.split("=")
+        want = int(want)
+        if name[0] == "v":
+            got = vars_[int(name[1:])]
+        elif name[0] == "f":
+            got = 1 if int(name[1:]) in flags else 0
+        elif name[0] == "o" and "." in name:
+            n, field = name[1:].split(".")
+            if int(n) >= len(objs):
+                errors.append("%s: no object %s" % (name, n))
+                continue
+            if field not in objs[int(n)]:
+                errors.append("%s: no field %s" % (name, field))
+                continue
+            got = objs[int(n)][field]
+        else:
+            errors.append("%s: not vN, fN or oN.FIELD" % name)
+            continue
+        if got != want:
+            errors.append("%s: %d, expected %d" % (name, got, want))
+    return errors
+
+
 def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == "--expect":
+        errors = expect(sys.argv[2], sys.argv[3:])
+        for e in errors:
+            print(e)
+        sys.exit(1 if errors else 0)
     if len(sys.argv) == 6 and sys.argv[1] == "--state":
         errors = state(*sys.argv[2:])
         for e in errors[:10]:

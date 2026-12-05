@@ -23,6 +23,7 @@
 #include "timer.h"
 #include "gfx.h"
 #include "pic.h"
+#include "view.h"
 #include "debug.h"
 #include "res.h"
 #include "video.h"
@@ -139,6 +140,8 @@ static void check_all(void)
                 logic_scan(num, p, len);
             else if (kind == RES_PICTURE)
                 pic_scan(num, p, len);
+            else if (kind == RES_VIEW)
+                view_scan(num, p, len);
             fputs(res_kind_name(kind), stdout);
             fputs(" ", stdout);
             put_uint(num, stdout);

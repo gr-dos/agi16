@@ -103,6 +103,8 @@ There are two differences:
 - `src/cmdtab.c`: the command table, generated from `docs/COVERAGE.md` by `scripts/gen-cmdtab` (`make cmdtab`)
 - `src/timer.c`, `src/int8.asm`: the 60 Hz timer: the INT 8 handler (JWasm), installing and restoring it
 - `src/pic.c`, `src/pic.h`: pictures: the load-time check, lines, pens, the fill
+- `src/view.c`, `src/view.h`: views: the load-time check and cel drawing
+- `src/obj.c`, `src/obj.h`: animated objects: placement, motion, the draw lists
 - `src/debug.c`, `src/debug.h`: the logical dump (`/dump`)
 - `src/gfx_ega.c`, `src/gfx.h`: the display: the packed buffer, dirty rectangles, the EGA blitter, ROM font text, captures
 - `src/video.asm`, `src/video.h`: display adapter detection, the BIOS mode and font, register writes (JWasm)
@@ -131,6 +133,7 @@ There are two differences:
 - `tests/host/dumps.sh`: bad dumps the reader must reject
 - `LICENSE-NAGI`: NAGI's notice, for the data `src/pic.c` derives from it
 - `tests/expect/pics/`: the hand-authored expected picture planes
+- `tests/expect/objs/`: the same for the object tests
 - `.github/workflows/ci.yml`: build and test on PRs and pushes to `main`
 - `.github/workflows/release.yml`: tag and release when `VERSION` changes
 
