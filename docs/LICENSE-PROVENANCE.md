@@ -25,7 +25,7 @@ this project, whose sources are on record here.
 | [lanceewing/agi](https://github.com/lanceewing/agi) | **None stated. Proprietary Sierra source**, recovered from slack space on original disks. | Sierra On-Line. | **Do not read, do not copy** (decision below). |
 | [lucianoaibar/AGI2_16bit_DOS](https://github.com/lucianoaibar/AGI2_16bit_DOS) | None stated. | Decompiled from Sierra's 2.440 executable and drivers. | **Do not use.** |
 | Sierra interpreter 2.936 (KQ3 2.14, SQ2 2.0D/F; for example the GOG release) | Proprietary. | Sierra On-Line. | **Black-box oracle only.** Run it under DOSBox-X to compare behaviour. Never commit it, its game data, or anything derived from disassembling it. |
-| [Questive](https://github.com/questive-tools/questive) | MIT. | Original. | Generates test fixtures (see below). Its `docs/agi-backend.md` records observed 2.936 behaviour, but also cites Sierra's recovered source; see the decision below for which parts may be used. |
+| [Questive](https://github.com/questive-tools/questive) | MIT. | Original. | Generates test fixtures (see below). Its `docs/agi-backend.md` records observed 2.936 behaviour, but also cites Sierra's recovered source: agi16 work no longer opens it, and uses `docs/OBSERVATIONS.md` instead (the decision below). |
 | [libc16](https://github.com/gr-dos/libc16) | MIT. | Original, with its own provenance record. | C runtime. |
 
 ## Decision: Sierra's recovered source is not read
@@ -71,6 +71,16 @@ PR #9 disclosed reading such passages while planning):
   or the docs.
 - If such a passage was read anyway, say so in the PR, as for the
   recovered source.
+
+**The isolated reference** (2026-12-05, after PR #11 disclosed a second
+exposure): Questive's `docs/agi-backend.md` is no longer opened for agi16
+work at all, not even its observation sections, since reading one
+section is how both exposures happened. The 2.936 observations agi16
+uses are kept in `docs/OBSERVATIONS.md`, which records what was seen and
+nothing about how 2.936 does it. New entries come only from black-box
+tests. Saving, restoring and restarting, the subject of the passage read
+in PR #11, are to be established independently, from NAGI and black-box
+tests, and their PR is to say so.
 
 As stated at the top, this is not a clean-room process, and agi16 is not
 described as a clean-room implementation.

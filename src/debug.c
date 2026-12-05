@@ -26,7 +26,9 @@
  *                    stop (the keypad's 5), enter, esc, break
  *   N reply KEY      a key (A S or a NAME) for a text window waiting in
  *                    cycle N; the cycle's dump and capture lines before
- *                    it are done while the window is shown
+ *                    it are done while the window is shown. A reply no
+ *                    window took by the end of its cycle (or the quit
+ *                    that ends it) is a usage error
  *   N dump           a record in the /dump file, at the end of cycle N
  *   N capture [F]    a capture to F (default: the /capture file), at
  *                    the end of cycle N; not with /nogfx
@@ -345,6 +347,16 @@ int debug_keys_next(unsigned *ax)
 
 static void dump_or_capture(const struct action *a)
 {
+    if (a->kind == K_REPLY) {
+        /* a reply no window took: a print or prompt the script expected
+           did not wait, which a test must not pass over */
+        err_begin();
+        err_str(debug_keys_path);
+        err_str(": cycle ");
+        err_uint(a->cycle);
+        err_str(": a reply that no window took");
+        err_end(EXIT_USAGE);
+    }
     if (a->kind == K_DUMP)
         debug_dump(debug_dump_path, cur_cycle);
     else if (a->kind == K_CAPTURE)

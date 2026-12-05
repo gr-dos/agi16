@@ -349,10 +349,13 @@ call run 210 /nogfx /fault:read:-1 /cycles:2 hello
 rem --- text windows
 call run 211 /cycles:5 /keys:KH.TXT /capture:HE.CAP /dump:HE.DMP hello
 call run 212 /cycles:5 /keys:KR.TXT /capture:RE.CAP /dump:RE.DMP room
-call run 213 /cycles:8 /keys:KT.TXT /capture:TME.CAP /dump:TM.DMP tmsg
+call run 213 /cycles:14 /keys:KT.TXT /capture:TME.CAP /dump:TM.DMP tmsg
 call run 214 /nogfx /cycles:3 /errout /keys:KN.TXT tmsg
 call run 215 /cycles:20 /keys:KQP.TXT /dump:TQ.DMP tquit
 call run 216 /fast /cycles:76 /keys:KW.TXT /capture:TWE.CAP /dump:TW.DMP twindow
+call run 217 /fast /cycles:9 /keys:KV.TXT /capture:TVE.CAP /dump:TV.DMP tvis
+call run 218 /nogfx /cycles:20 /keys:KQ2.TXT /dump:TQ2.DMP tquit2
+call run 219 /nogfx /cycles:3 /errout /keys:KU.TXT hello
 EOS
 # The text scripts: a capture of each window while it waits, then its
 # reply. KT's first reply ("a") is ignored, and the dump and capture
@@ -373,10 +376,39 @@ cat > KT.TXT <<'EOS'
 6 capture T6.CAP
 6 reply enter
 7 dump
+8 capture T8.CAP
+8 reply enter
+9 capture T9.CAP
+9 reply enter
+10 capture T10.CAP
+10 reply enter
+11 capture T11.CAP
+11 reply enter
+12 capture T12.CAP
+12 reply enter
+13 capture T13.CAP
+13 reply enter
 EOS
 printf '2 key esc\n' > KN.TXT
 printf '3 capture QP.CAP\n3 reply esc\n4 dump\n5 reply enter\n' > KQP.TXT
 printf '70 capture TW.CAP\n70 dump\n75 reply enter\n' > KW.TXT
+cat > KV.TXT <<'EOS'
+1 dump
+2 capture V2.CAP
+2 reply enter
+2 dump
+2 capture V2E.CAP
+3 capture V3.CAP
+4 reply enter
+4 capture V4E.CAP
+5 dump
+5 capture V5.CAP
+8 reply enter
+8 capture V8E.CAP
+8 dump
+EOS
+printf '3 reply esc\n4 dump\n5 reply esc\n6 dump\n7 reply enter\n' > KQ2.TXT
+printf '1 reply enter\n2 reply enter\n' > KU.TXT
 step=50
 for case in $malformed; do
     printf 'call run %d /check /errout bad\\%s\n' "$step" "$case" >> ega.bat
@@ -437,6 +469,8 @@ call run 36 /nogfx /cycles:31 /stats pace
 rem --- objects on the EGA 8086
 call run 143 /nogfx /cycles:40 /dump:MO.DMP oright
 call run 144 /cycles:25 /capture:MO1.CAP oleft
+rem --- a message referring to itself, on the 8086
+call run 220 /nogfx /cycles:3 /stats /keys:ENTER2.TXT tloop
 EOS
 
 # dosbox MACHINE BATCH [-set SETTING]...
@@ -1291,7 +1325,7 @@ check "step 212: closed" python3 -I "$top/scripts/check-captures" --dump "$work/
 # 213: tmsg's windows, 2 lines each (cell row 10) but the last
 rc 213 0
 expect 213 < /dev/null
-check "step 213: records" python3 -I "$top/scripts/check-dump" --records 2,7,8 "$work/TM.DMP"
+check "step 213: records" python3 -I "$top/scripts/check-dump" --records 2,7,14 "$work/TM.DMP"
 # the ignored "a" reached neither v19 nor anything else
 obj_expect 213 TM.DMP@2 v19=0
 # substitutions: 007 (v30 = 7, 3 digits), "pears" (message 2), the
@@ -1309,8 +1343,24 @@ window 213 TM.DMP@2 T6.CAP 7 9 "Message too verbose:" "" '"x x x x x x x x x x .
 # timed window is open (v21 still 1); the window then closed by itself
 # and cleared v21 (the end of the run)
 obj_expect 213 TM.DMP@7 v21=1
-obj_expect 213 TM.DMP@8 v21=0
-check "step 213: closed" python3 -I "$top/scripts/check-captures" --dump "$work/TM.DMP@8" "$work/TME.CAP"
+obj_expect 213 TM.DMP@14 v21=0
+# 19 lines fit: cell (19,2)
+window 213 TM.DMP@2 T8.CAP 19 2 a a a a a a a a a a a a a a a a a a a
+# 20 lines, counted at the line feeds: too verbose; the preview's line
+# feeds are shown as spaces
+window 213 TM.DMP@2 T9.CAP 7 9 "Message too verbose:" "" '"a a a a a a a a a a ..."' "" "Press ESC to continue."
+# 200 line feeds: too verbose at once
+window 213 TM.DMP@2 T10.CAP 7 9 "Message too verbose:" "" '"                    ..."' "" "Press ESC to continue."
+# %m11, 1,200 characters (more than the text holds): too verbose, and
+# the preview is the message's own text, "%m11", not built again; 22
+# wide: cell (9,9)
+window 213 TM.DMP@2 T11.CAP 9 9 "Message too verbose:" "" '"%m11..."' "" "Press ESC to continue."
+# v300 and v65546 give nothing; a padding of 99999 is 10 digits
+window 213 TM.DMP@2 T12.CAP 9 11 "[][][0000000007][200]"
+# a message referring to itself 8 times, 8 deep: the budget ends it,
+# with nothing to show: an empty window, cell (20,11)
+window 213 TM.DMP@2 T13.CAP 20 11 ""
+check "step 213: closed" python3 -I "$top/scripts/check-captures" --dump "$work/TM.DMP@14" "$work/TME.CAP"
 # 214: a window waits and the script has no reply: a usage error
 rc 214 1
 expect 214 <<'EOS'
@@ -1331,6 +1381,47 @@ rc 216 0
 expect 216 < /dev/null
 window 216 TW.DMP@70 TW.CAP 19 11 "Hi"
 check "step 216: closed" python3 -I "$top/scripts/check-captures" --dump "$work/TW.DMP@76" "$work/TWE.CAP"
+
+# 217: windows over a picture drawn but not shown keep it unseen.
+# Picture 1 (blue) is in the buffer from cycle 2, the screen still shows
+# picture 0 (empty, so white; the cycle 1 record): the window opens over
+# white, and closing it, or replacing a window left up, puts white back.
+# After show.pic (cycle 5) a window is left up over blue; picture 0 is
+# drawn under it unshown (cycle 7); replacing and closing it puts blue
+# back.
+rc 217 0
+expect 217 < /dev/null
+check "step 217: records" python3 -I "$top/scripts/check-dump" --records 1,2,5,8,9 "$work/TV.DMP"
+obj_expect 217 TV.DMP@1 vis.all=15
+obj_expect 217 TV.DMP@2 vis.all=1
+window 217 TV.DMP@1 V2.CAP 19 11 "Hi"
+check "step 217: closed" python3 -I "$top/scripts/check-captures" --dump "$work/TV.DMP@1" "$work/V2E.CAP"
+window 217 TV.DMP@1 V3.CAP 19 11 "Hi"
+check "step 217: replaced" python3 -I "$top/scripts/check-captures" --dump "$work/TV.DMP@1" "$work/V4E.CAP"
+check "step 217: shown" python3 -I "$top/scripts/check-captures" --dump "$work/TV.DMP@5" "$work/V5.CAP"
+obj_expect 217 TV.DMP@8 vis.all=15
+check "step 217: still blue" python3 -I "$top/scripts/check-captures" --dump "$work/TV.DMP@5" "$work/V8E.CAP"
+# 218: the quit prompt waits for Enter or Esc with f15 set, with v21
+# set, and with both, and leaves them as they are; Esc twice, then
+# Enter quits in cycle 7
+rc 218 0
+expect 218 < /dev/null
+check "step 218: records" python3 -I "$top/scripts/check-dump" --records 4,6,7 "$work/TQ2.DMP"
+obj_expect 218 TQ2.DMP@4 f15=1 v21=0
+obj_expect 218 TQ2.DMP@6 f15=0 v21=1
+obj_expect 218 TQ2.DMP@7 f15=1 v21=1
+# 220: on the 8086 at cycles=300, a message referring to itself 8 times
+# 8 deep (16 million substitutions unbounded) is ended by the budget
+# well within 2 seconds (cycle 1 draws its picture too)
+rc 220 0
+t220=$(tr -d '\r' 2>/dev/null < O220.TXT | sed -n 's/^ticks: //p')
+if [ -n "$t220" ] && [ "$t220" -lt 120 ]; then ok; else not_ok "step 220: ${t220:-?} ticks, expected under 120"; fi
+note "a self-referring message on the 8086 at cycles=300: $t220 ticks for 3 cycles"
+# 219: a reply that no window took (hello waits only in cycle 2)
+rc 219 1
+expect 219 <<'EOS'
+agi16: KU.TXT: cycle 1: a reply that no window took
+EOS
 
 # views that fail the load-time check
 view_message() {

@@ -4,8 +4,8 @@
  * The behaviour follows NAGI (src/ui/msg.c, src/ui/events.c,
  * src/sys/gfx.c and src/base.c at revision 12665a3e4e6a, read as a
  * behavioural reference, LICENSE-PROVENANCE.md), marked "(NAGI)", and
- * Questive's observations of 2.936 (docs/agi-backend.md, "Message
- * text" and "Leaving a game"), all to be confirmed against 2.936:
+ * observations of 2.936 (docs/OBSERVATIONS.md, from Questive), all to
+ * be confirmed against 2.936:
  *
  * - The text is built first: "\" makes the next character literal, and
  *   %vN (%vN|P: zero-padded to P digits), %mN (message N of this
@@ -16,8 +16,11 @@
  *   style, printing values from its stack for %s, %d, %u, %x and %c
  *   (Questive's table); agi16 does not, and shows them as they are, as
  *   ScummVM does. A trailing % or \ ends the text (2.936 reads past
- *   it). Substitutions nest at most 8 deep, and the text stops at
- *   TEXT_MAX characters (agi16's limits; 2.936's are unknown).
+ *   it). A code's number saturates at 9999; %v of a variable above 255,
+ *   %m or %g of a message the logic lacks, give nothing; a padding above
+ *   10 digits is 10. Substitutions nest at most 8 deep, and building
+ *   stops at TEXT_MAX characters or after reading VISITS_MAX source
+ *   characters (agi16's limits; 2.936's are unknown).
  * - It is wrapped to 30 columns: a line that fills breaks at its last
  *   space, which becomes the line's end, or at the width if it has none;
  *   a literal character never breaks; a line exactly as wide as the
@@ -25,7 +28,8 @@
  *   forgets the last space; NAGI keeps it, and would then break an
  *   earlier line with its count gone negative (agi16's choice, to be
  *   confirmed). Over 19 lines, the text becomes "Message too verbose:"
- *   with the message's first 20 characters, built again (NAGI).
+ *   with the message's first 20 characters (NAGI), shown as they are
+ *   (NAGI builds them again; agi16's fallback always fits).
  * - The window is centred in the game area: the box is the text and 5
  *   pixels around it, white, with a red line 1 pixel inside its edge;
  *   the text is black on white (NAGI).
@@ -35,15 +39,21 @@
  *   f15 set, it does not wait or close, answers 1 and clears f15 (NAGI).
  * - A window is drawn only to the screen; while one is left up (f15),
  *   blits are clipped around it (gfx_window), and closing it blits the
- *   packed buffer back over it.
+ *   packed buffer back over it, unless it opened over a picture drawn
+ *   but not yet shown: then the screen under it was saved, and is put
+ *   back, so the unshown picture stays unseen.
+ * - The quit prompt waits for Enter or Esc whatever f15 and v21 say,
+ *   and leaves them alone (agi16's choice, below).
  */
 
 #include <string.h>
 
 #include "agi16.h"
 #include "gfx.h"
+#include "heap.h"
 #include "input.h"
 #include "logic.h"
+#include "obj.h"
 #include "state.h"
 #include "text.h"
 #include "timer.h"
@@ -51,12 +61,15 @@
 #define WIDTH      30           /* print's wrap width */
 #define LINES_MAX  19           /* more lines: "too verbose" */
 #define DEPTH_MAX  8            /* substitutions within substitutions */
+#define VISITS_MAX 2048         /* source characters read in building a
+                                   text, substitutions included */
 #define ROW_MIN    (GFX_TOP / 8)        /* the game area's first text row */
 #define HEIGHT     20           /* the rows a window is centred in */
 
 static char text[TEXT_MAX];
 static unsigned char literal[TEXT_MAX / 8];
 static unsigned ntext;
+static unsigned visits;                 /* source characters read */
 
 /* The wrapped text: lines ended by '\n' */
 static char wrapped[TEXT_MAX + LINES_MAX + 2];
@@ -80,12 +93,14 @@ static int is_literal(unsigned i)
     return literal[i / 8] >> (i % 8) & 1;
 }
 
+/* A % code's number: all its digits, the value saturating at 9999
+   (checked before each step, so it never wraps in 16 bits) */
 static const char *digits(const char *s, unsigned *n)
 {
     unsigned v = 0;
 
     while (*s >= '0' && *s <= '9') {
-        v = v * 10 + (unsigned)(*s - '0');
+        v = v > 999 ? 9999 : v * 10 + (unsigned)(*s - '0');
         if (v > 9999)
             v = 9999;
         s++;
@@ -94,11 +109,20 @@ static const char *digits(const char *s, unsigned *n)
     return s;
 }
 
+/* Building stops once the text is full or VISITS_MAX source characters
+   have been read, so that substitutions referring to each other, even
+   ones that give nothing, cost a bounded time on an 8088. */
+static int build_done(void)
+{
+    return ntext == TEXT_MAX || visits >= VISITS_MAX;
+}
+
 static void build(const char *s, unsigned lnum, unsigned depth)
 {
-    while (*s != '\0') {
+    while (*s != '\0' && !build_done()) {
         unsigned n;
 
+        visits++;
         if (*s == '\\') {
             if (*++s == '\0')
                 return;
@@ -119,9 +143,11 @@ static void build(const char *s, unsigned lnum, unsigned depth)
                     s = digits(s + 1, &pad);
                 if (pad > 10)
                     pad = 10;
+                if (n > 255)
+                    break;              /* no such variable: nothing */
                 num[11] = '\0';
                 i = 11;
-                n = vars[n & 0xFF];
+                n = vars[n];
                 do {
                     num[--i] = (char)('0' + n % 10);
                     n /= 10;
@@ -156,16 +182,22 @@ static void build(const char *s, unsigned lnum, unsigned depth)
     }
 }
 
-/* Wraps text[] at width into wrapped[]; sets lines and widest (NAGI) */
-static void wrap(unsigned width)
+/* Wraps text[] at width into wrapped[], setting lines and widest
+   (NAGI). Returns 0, at once, when the text would need more than
+   LINES_MAX lines ("too verbose"): every line break checks, so lines
+   never exceeds LINES_MAX + 1 and wrapped[] never fills, whatever the
+   text (a line break is added only after at least one character of
+   text, or at a line feed, which is itself a character of text). */
+static int wrap(unsigned width)
 {
     unsigned i = 0, n = 0, count = 0, last = 0;
     int have_last = 0;
 
     lines = widest = 0;
 #define NEW_LINE() do { lines++; if (count > widest) widest = count; \
-                        count = 0; } while (0)
-    while (i < ntext && lines <= LINES_MAX) {
+                        count = 0; if (lines > LINES_MAX) return 0; \
+                   } while (0)
+    while (i < ntext) {
         while (count < width) {
             char c;
 
@@ -177,8 +209,8 @@ static void wrap(unsigned width)
                 count++;
             } else if (c == '\n') {
                 wrapped[n++] = '\n';
-                NEW_LINE();
                 have_last = 0;
+                NEW_LINE();
             } else {
                 if (c == ' ') {
                     last = n;
@@ -198,41 +230,52 @@ static void wrap(unsigned width)
             unsigned after = n - last - 1;
 
             count -= after + 1;
-            NEW_LINE();
             wrapped[last] = '\n';
-            count = after;
             have_last = 0;
+            NEW_LINE();
+            count = after;
         }
     }
 done:
+    wrapped[n] = '\0';
     NEW_LINE();
 #undef NEW_LINE
-    wrapped[n] = '\0';
+    return 1;
+}
+
+static void put_str(const char *s)
+{
+    while (*s != '\0')
+        put(*s++, 0);
 }
 
 static void lay_out(const char *msg, unsigned lnum)
 {
-    ntext = 0;
-    build(msg, lnum, 0);
-    wrap(WIDTH);
-    if (lines > LINES_MAX) {
-        static const char head[] = "Message too verbose:\n\n\"";
-        static const char tail[] = "...\"\n\nPress ESC to continue.";
-        char err[sizeof head + 20 + sizeof tail];
-        unsigned k;
+    unsigned k;
 
-        strcpy(err, head);
-        for (k = 0; k < 20 && msg[k] != '\0'; k++)
-            err[sizeof head - 1 + k] = msg[k];
-        strcpy(err + sizeof head - 1 + k, tail);
-        ntext = 0;
-        build(err, lnum, 0);
-        wrap(WIDTH);
-    }
+    ntext = visits = 0;
+    build(msg, lnum, 0);
+    if (wrap(WIDTH))
+        return;
+    /* Too verbose: the message's first 20 characters, shown as they are
+       (control characters as spaces), between fixed lines. NAGI builds
+       the preview again, so a %m in it could make the fallback too
+       verbose as well; agi16's always fits: 5 lines, 25 wide. */
+    ntext = 0;
+    put_str("Message too verbose:\n\n\"");
+    for (k = 0; k < 20 && msg[k] != '\0'; k++)
+        put((unsigned char)msg[k] < 0x20 ? ' ' : msg[k], 1);
+    put_str("...\"\n\nPress ESC to continue.");
+    wrap(WIDTH);
 }
 
 /* The window's box, in game-area pixels, inclusive, before clipping */
 static int box_l, box_t, box_r, box_b;
+
+/* The screen under the window, saved when it opened over a picture
+   drawn but not shown (gfx_save); NULL if none */
+static unsigned char __far *under;
+static unsigned under_size;
 
 static void draw(void)
 {
@@ -252,6 +295,17 @@ static void draw(void)
     if (!(machine_changed & MC_VIDEO))
         return;                         /* /nogfx: nothing to draw */
     gfx_flush();                        /* the screen as the buffer is */
+    /* Between draw.pic and show.pic the buffer holds a picture the
+       screen must not show yet (ARCHITECTURE.md), so closing cannot
+       blit from it: the screen under the window is kept instead, only
+       its own bytes. */
+    if (!obj_pic_shown) {
+        under_size = gfx_save_size(box_l, box_t, box_r, box_b);
+        if (under_size != 0) {
+            under = res_alloc(under_size, "window", -1);
+            gfx_save(box_l, box_t, box_r, box_b, under);
+        }
+    }
     gfx_window(box_l, box_t, box_r, box_b);
     gfx_box(box_l, box_t, box_r, box_b, 15);
     gfx_box(box_l + 1, box_b - 1, box_r - 1, box_b - 1, 4);
@@ -280,16 +334,60 @@ void text_close(void)
         return;
     shown = 0;
     gfx_window_clear();
-    gfx_dirty_box(box_l, box_t, box_r, box_b);
-    gfx_flush();
+    if (under != NULL && !obj_pic_shown) {
+        /* still unshown: put back what the screen showed, as it was,
+           since nothing reaches the screen meanwhile */
+        gfx_put_back(box_l, box_t, box_r, box_b, under);
+    } else {
+        /* shown, or shown since (show.pic marked the whole area) */
+        gfx_dirty_box(box_l, box_t, box_r, box_b);
+        gfx_flush();
+    }
+    if (under != NULL) {
+        res_free(under, under_size);
+        under = NULL;
+    }
 }
 
-static int message_box(const char *msg, unsigned lnum)
+/* modal: the quit prompt, which waits for Enter or Esc whatever f15 and
+   v21 say, and leaves them as they are (agi16's choice: NAGI lets f15 or
+   v21 answer it, quitting without the player's consent; 2.936's own
+   behaviour is to be confirmed) */
+/* A window is up (f15) and draw.pic is about to put a picture in the
+   buffer that the screen must not show: if the picture was shown, what
+   the screen shows under the window is what the buffer holds now, and
+   is kept from it before it changes. */
+void text_draw_pic(void)
+{
+    if (!shown || !obj_pic_shown || under != NULL)
+        return;
+    under_size = gfx_save_size(box_l, box_t, box_r, box_b);
+    if (under_size != 0) {
+        under = res_alloc(under_size, "window", -1);
+        gfx_save_buffer(box_l, box_t, box_r, box_b, under);
+    }
+}
+
+/* show.pic: the buffer is what the screen shows again */
+void text_show_pic(void)
+{
+    if (under != NULL) {
+        res_free(under, under_size);
+        under = NULL;
+    }
+}
+
+static int message_box(const char *msg, unsigned lnum, int modal)
 {
     int answer = 1;
 
     lay_out(msg, lnum);
     draw();
+    if (modal) {
+        answer = input_wait_reply();
+        text_close();
+        return answer;
+    }
     if (flags[F_PRINT_MODE]) {
         flags[F_PRINT_MODE] = 0;
         return 1;                       /* left up, unwaited (NAGI) */
@@ -309,11 +407,11 @@ static int message_box(const char *msg, unsigned lnum)
 
 int text_print(const char *msg, unsigned lnum)
 {
-    return message_box(msg, lnum);
+    return message_box(msg, lnum, 0);
 }
 
 int text_quit_prompt(void)
 {
     return message_box("Press ENTER to quit.\nPress ESC to keep playing.",
-                       0);
+                       0, 1);
 }

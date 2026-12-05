@@ -19,6 +19,11 @@ int text_print(const char *msg, unsigned lnum);
 /* quit(0): the prompt; returns 1 if the player chose to quit. */
 int text_quit_prompt(void);
 
+/* draw.pic, before it changes the buffer, and show.pic: with a window
+   up, they keep what the screen shows under it right (text.c) */
+void text_draw_pic(void);
+void text_show_pic(void);
+
 /* Closes the open window, if any: the packed buffer is blitted back
    over it. */
 void text_close(void);

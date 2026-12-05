@@ -729,6 +729,7 @@ static int run(unsigned num, unsigned depth)
                 err_str(" is not loaded");
                 err_end(EXIT_DATA);
             }
+            text_draw_pic();            /* before the buffer changes */
             obj_pic_shown = 0;
             gfx_dirty_clear();
             obj_erase_all();
@@ -737,6 +738,7 @@ static int run(unsigned num, unsigned depth)
             break;
         }
         case A_SHOW_PIC:
+            text_show_pic();
             obj_pic_shown = 1;
             gfx_dirty_all();
             gfx_flush();

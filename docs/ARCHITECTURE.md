@@ -128,11 +128,9 @@ value (0-2), the first value below it in the same column that is not
 reading, and the AGI Specs' "nearest band below"; to be confirmed.
 
 **Mirrored cels.** A cel whose mirror bit is set is drawn flipped in
-every loop except the one its bits 4-6 name. 2.936 flips the cel in the
-loaded resource and records the loop it now faces, so with two loops
-sharing it the result is the same; agi16 never changes the resource, and
-with three or more loops sharing a cel it may differ (Questive
-describes the case; to be observed).
+every loop except the one its bits 4-6 name. agi16 never changes the
+loaded resource. With three or more loops sharing a mirrored cel, 2.936's
+result may differ (to be observed: OBSERVATIONS.md).
 
 **Dirty rectangles.** Each change records the union of an object's old
 and new rectangles. Before blitting, rectangles are widened to multiples
@@ -318,7 +316,7 @@ cycles counted from 1 and in order; blank lines, and anything after a
 |---|---|
 | `N key A S` | in cycle N, the key with ASCII code A and scan code S, as INT 16h gives them (decimal, or hex with `0x`) |
 | `N key NAME` | the same for `up`, `down`, `left`, `right`, `home`, `end`, `pgup`, `pgdn`, `stop` (the keypad's 5), `enter`, `esc`, or `break` (Ctrl-Break, `0 0`) |
-| `N reply KEY` | a key (`A S` or a name) for a text window that waits in cycle N. The cycle's `dump` and `capture` lines that come before it in the script are done while the window is on the screen. If a window waits for Enter or Esc and the script has no reply left for its cycle, agi16 stops with a usage error rather than wait for ever; a window with `v21` set waits its time out instead |
+| `N reply KEY` | a key (`A S` or a name) for a text window that waits in cycle N. The cycle's `dump` and `capture` lines that come before it in the script are done while the window is on the screen. If a window waits for Enter or Esc and the script has no reply left for its cycle, agi16 stops with a usage error rather than wait for ever; a window with `v21` set waits its time out instead. A reply that no window took by the end of its cycle (or the quit that ends the run) is a usage error too, so a window that should have waited cannot be skipped unnoticed: a window with `f15` set, which does not wait, takes no reply, and one with `v21` set takes the cycle's reply if the script has one, ending its wait at once |
 | `N dump` | at the end of cycle N, after the screen is updated (or when `quit` ends it), a record in the `/dump` file |
 | `N capture [FILE]` | at the same point, a capture to FILE, or to the `/capture` file (not with `/nogfx`) |
 

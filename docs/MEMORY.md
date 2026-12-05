@@ -95,9 +95,15 @@ or **86,500 with 40 KB**.
 Files and resources are read straight into their own blocks, so there is
 no separate read buffer.
 
-No text-window save buffer is needed. Windows are drawn only to video
-memory and are erased by blitting the composited buffer back (see
-ARCHITECTURE.md).
+Usually no text-window save buffer is needed. Windows are drawn only to
+video memory and are erased by blitting the composited buffer back (see
+ARCHITECTURE.md). The exception is a window up while the buffer holds a
+picture not yet shown (between `draw.pic` and `show.pic`): then the
+screen under the window is kept, its own bytes only, on the resource
+heap, and freed when the window closes or the picture is shown. A
+one-line window takes about 1 KB; the largest, 19 lines of 30 columns,
+4 × 161 × 34 = 21,896 bytes. Running out of memory for it is the usual
+out-of-memory error (status 3, naming "window").
 
 ### What is left for the resource heap
 
