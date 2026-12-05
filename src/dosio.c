@@ -156,6 +156,32 @@ unsigned dosio_read(int h, void __far *buf, unsigned n, const char *path)
     return got;
 }
 
+int dosio_create(const char *path)
+{
+    unsigned err;
+    int h;
+
+    crit.pending = 0;
+    err = _dos_creat(path, 0, &h);
+    check(err, path, "creating");
+    return h;
+}
+
+void dosio_write(int h, const void __far *buf, unsigned n, const char *path)
+{
+    unsigned err, done = 0;
+
+    crit.pending = 0;
+    err = _dos_write(h, buf, n, &done);
+    check(err, path, "writing");
+    if (done != n) {
+        err_begin();
+        err_str(path);
+        err_str(": the disk is full");
+        err_end(EXIT_DATA);
+    }
+}
+
 /* INT 21h function 42h, method AL, offset off. Returns the new position. */
 static unsigned long lseek_dos(int h, unsigned long off, unsigned char method,
                                const char *path)

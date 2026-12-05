@@ -17,7 +17,6 @@ STATEIO_TEXT segment word public 'CODE'
         public  _pit_set
         public  _spk_get
         public  _spk_set
-        public  _vid_set_mode
 
 ; unsigned pit_read(void);
 ; PIT channel 0's current count: latch it (control word 00h) and read
@@ -79,18 +78,6 @@ _spk_set proc far
         pop     bp
         retf
 _spk_set endp
-
-; void vid_set_mode(unsigned mode);
-; INT 10h function 00h.
-_vid_set_mode proc far
-        push    bp
-        mov     bp,sp
-        mov     al,[bp+6]
-        xor     ah,ah
-        int     10h
-        pop     bp
-        retf
-_vid_set_mode endp
 
 STATEIO_TEXT ends
         end

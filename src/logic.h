@@ -27,12 +27,13 @@ extern int logic_fast;
 extern int logic_stats;
 
 /*
- * Runs the game without video (/nogfx): installs the 60 Hz timer, then
- * runs logic 0 once per cycle, each cycle starting v10 twentieths of a
- * second after the last (back to back with /fast). Stops with status 0
- * after max_cycles cycles (0: no limit) or at quit. The commands of modules not written yet (pictures,
+ * Runs the game: installs the 60 Hz timer, and with video set, mode 0Dh
+ * (without it, /nogfx); then runs logic 0 once per cycle, each cycle
+ * starting v10 twentieths of a second after the last (back to back with
+ * /fast). Stops with status 0 after max_cycles cycles (0: no limit) or
+ * at quit, blitting the last frame and writing the capture (/capture). The commands of modules not written yet (pictures,
  * objects, text, input, sound) are traced and otherwise skipped.
  */
-void logic_run_nogfx(unsigned long max_cycles);
+void logic_run(unsigned long max_cycles, int video);
 
 #endif

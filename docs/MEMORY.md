@@ -69,7 +69,7 @@ temporary allocations, and the resource heap.
 |---|---:|---|
 | Code | 40,000-65,536 | the CI gate is 65,536 bytes for the whole `.EXE` (below) |
 | `DGROUP`: static data and stack | ~8,000 | |
-| Picture buffer: visual (low nibble) + priority (high nibble), 160×168 | 26,880 | one far allocation; see ARCHITECTURE.md, "Compositing" |
+| Picture buffer: visual (low nibble) + priority (high nibble), 160×168 | 26,880 | one allocation from the heap when the display starts (not static: a static far array is stored in the `.EXE`, which it would double); see ARCHITECTURE.md, "Compositing" |
 | EGA blit table: 2 AGI pixels → 4 plane nibbles | 512 | 256 words |
 | Interpreter state: 256 variables, 256 flags, 24 strings × 40, controllers, key map | ~1,500 | |
 | The 4 `*DIR` tables, as read | ≤ 3,072 | at most 256 × 3 bytes each |

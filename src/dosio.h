@@ -32,6 +32,12 @@ unsigned long dosio_size(int h, const char *path);
 
 void dosio_close(int h, const char *path);
 
+/* Creates path (or truncates it) for writing. Returns the handle. */
+int dosio_create(const char *path);
+
+/* Writes n bytes from buf. Writing fewer (a full disk) is an error. */
+void dosio_write(int h, const void __far *buf, unsigned n, const char *path);
+
 /* Test switches (docs/ARCHITECTURE.md, "Switches") */
 extern unsigned dosio_fault_read;   /* /fault:read:N; 0 = none */
 /* /int24test[:HH]: INT 24h with the flags HH (hex, default 38h: Fail,

@@ -102,7 +102,8 @@ There are two differences:
 - `src/logic.c`, `src/state.h`: the logic interpreter: the load-time bytecode scan, conditions, commands, the trace
 - `src/cmdtab.c`: the command table, generated from `docs/COVERAGE.md` by `scripts/gen-cmdtab` (`make cmdtab`)
 - `src/timer.c`, `src/int8.asm`: the 60 Hz timer: the INT 8 handler (JWasm), installing and restoring it
-- `src/video.asm`, `src/video.h`: display adapter detection (JWasm)
+- `src/gfx_ega.c`, `src/gfx.h`: the display: the packed buffer, dirty rectangles, the EGA blitter, ROM font text, captures
+- `src/video.asm`, `src/video.h`: display adapter detection, the BIOS mode and font, register writes (JWasm)
 - `src/int21cnt.asm`: counts DOS calls, for `/int24test` (JWasm)
 - `Makefile`: the build (`make`, `make test`, `make clean`)
 - `scripts/fetch-libc16`, `scripts/fetch-jwasm`, `patches/jwasm/`: the
@@ -118,6 +119,8 @@ There are two differences:
 - `scripts/make-fixtures`: builds the hand-written fixture games
 - `scripts/make-malformed`: makes the corrupted fixtures for the
   malformed-input tests
+- `scripts/check-captures`: checks the `/gfxtest` framebuffer captures
+  against its own expansion of the test screens
 - `.github/workflows/ci.yml`: build and test on PRs and pushes to `main`
 - `.github/workflows/release.yml`: tag and release when `VERSION` changes
 

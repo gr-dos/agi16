@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Check the framebuffer captures that agi16 /gfxtest:P writes.
+
+usage: scripts/check-captures PREFIX
+       scripts/check-captures --blank FILE
+
+PREFIX is the path of the files /gfxtest:P wrote: PREFIX1.CAP to
+PREFIX3.CAP, and PREFIX.FNT (the ROM 8x8 font agi16 drew its text with,
+characters 00h-FFh, 8 bytes each). This script builds what each screen
+must be, pixel by pixel, from the test's description (src/gfx_ega.c,
+gfx_test: the same patterns, rectangles and text), then expands the
+pixels into mode 0Dh's four planes itself, and compares them with the
+captures (docs/ARCHITECTURE.md, "Framebuffer captures"). It shares no
+code with agi16's blitter: AGI pixels are doubled, colour n is EGA
+colour n, plane p holds bit p of each pixel's colour, bit 7 the
+leftmost pixel.
+
+--blank FILE checks a capture of a screen with nothing drawn on it: all
+four planes zero.
+
+Exits 0 if every capture matches, 1 with the first difference if not.
+This is a host-side test tool. It is not part of agi16.exe.
+"""
+
+import sys
+
+W, H = 160, 168             # the game area, in AGI pixels
+TOP = 8                     # its first screen line (src/gfx.h)
+SW, SH = 320, 200
+RECTS = 8
+HEADER = b"AGI16CAP" + bytes([1, 0, 0x40, 0x01, 0xC8, 0x00, 0x0D, 4])
+PLANE = 8000
+
+
+def pattern_a(x, y):
+    return (((x >> 2) + (y >> 3)) & 15) | (((x + y) & 15) << 4)
+
+
+def pattern_b(x, y):
+    return ((x ^ y) & 15) | 0xF0
+
+
+class Dirty:
+    """The dirty rectangle rule of src/gfx.h (gfx_dirty)."""
+
+    def __init__(self):
+        self.rects = []
+        self.all = False
+
+    def add(self, x, y, w, h):
+        if w == 0 or h == 0 or x >= W or y >= H or self.all:
+            return
+        r = [x & ~3, y, (min(x + w, W) + 3) & ~3, min(y + h, H)]
+        i = 0
+        while i < len(self.rects):
+            o = self.rects[i]
+            if r[0] < o[2] and o[0] < r[2] and r[1] < o[3] and o[1] < r[3]:
+                r = [min(r[0], o[0]), min(r[1], o[1]),
+                     max(r[2], o[2]), max(r[3], o[3])]
+                self.rects[i] = self.rects[-1]
+                self.rects.pop()
+                i = 0
+            else:
+                i += 1
+        if len(self.rects) == RECTS:
+            self.all = True
+            self.rects = []
+        else:
+            self.rects.append(r)
+
+    def flush(self, screen, buf):
+        """Copy the buffer's visual nibbles into the game area screen."""
+        rects = [[0, 0, W, H]] if self.all else self.rects
+        for x0, y0, x1, y1 in rects:
+            for y in range(y0, y1):
+                for x in range(x0, x1):
+                    screen[y][x] = buf[y][x] & 15
+        self.rects = []
+        self.all = False
+
+
+def fill(pat):
+    return [[pat(x, y) for x in range(W)] for y in range(H)]
+
+
+def text(pixels, font, col, row, s, fg, bg):
+    for c in s:
+        if col >= 40:
+            break
+        for r in range(8):
+            bits = font[c * 8 + r]
+            for b in range(8):
+                on = bits >> (7 - b) & 1
+                pixels[row * 8 + r][col * 8 + b] = fg if on else bg
+        col += 1
+
+
+def planes(pixels):
+    out = [bytearray(PLANE) for _ in range(4)]
+    for line in range(SH):
+        for x in range(SW):
+            c = pixels[line][x]
+            for p in range(4):
+                if c >> p & 1:
+                    out[p][line * 40 + x // 8] |= 0x80 >> (x % 8)
+    return out
+
+
+def screen_pixels(game, texts, font):
+    pixels = [[0] * SW for _ in range(SH)]
+    for y in range(H):
+        for x in range(W):
+            pixels[TOP + y][2 * x] = pixels[TOP + y][2 * x + 1] = game[y][x]
+    for t in texts:
+        text(pixels, font, *t)
+    return pixels
+
+
+def compare(path, want):
+    try:
+        data = open(path, "rb").read()
+    except OSError as e:
+        return "%s: %s" % (path, e.strerror)
+    if len(data) != len(HEADER) + 4 * PLANE:
+        return "%s: %d bytes, expected %d" % (path, len(data),
+                                             len(HEADER) + 4 * PLANE)
+    if data[:len(HEADER)] != HEADER:
+        return "%s: bad header %s" % (path, data[:len(HEADER)].hex())
+    for p in range(4):
+        got = data[len(HEADER) + p * PLANE:len(HEADER) + (p + 1) * PLANE]
+        for i in range(PLANE):
+            if got[i] != want[p][i]:
+                return ("%s: plane %d, line %d, pixels %d-%d: %02X, "
+                        "expected %02X" % (path, p, i // 40, i % 40 * 8,
+                                           i % 40 * 8 + 7, got[i],
+                                           want[p][i]))
+    return None
+
+
+def gfxtest(prefix):
+    try:
+        font = open(prefix + ".FNT", "rb").read()
+    except OSError as e:
+        return ["%s.FNT: %s" % (prefix, e.strerror)]
+    if len(font) != 2048:
+        return ["%s.FNT: %d bytes, expected 2048" % (prefix, len(font))]
+    texts = [(0, 0, b"AGI16 status line 0123456789", 15, 4),
+             (36, 24, b"Hi\x80\xffclipped", 14, 0)]
+    game = [[0] * W for _ in range(H)]
+    d = Dirty()
+    errors = []
+
+    # 1: A everywhere, then B in five rectangles
+    buf = fill(pattern_a)
+    d.all = True
+    d.flush(game, buf)
+    buf = fill(pattern_b)
+    for r in [(5, 7, 3, 10), (6, 12, 20, 2), (157, 160, 10, 20),
+              (81, 100, 1, 1), (0, 140, 160, 1)]:
+        d.add(*r)
+    d.flush(game, buf)
+    shots = [screen_pixels(game, texts, font)]
+    # 2: A in 8 separate rectangles
+    buf = fill(pattern_a)
+    for i in range(8):
+        d.add(i * 16 + 1, i * 16, 2, 3)
+    d.flush(game, buf)
+    shots.append(screen_pixels(game, texts, font))
+    # 3: a ninth: all of it
+    for i in range(9):
+        d.add(i * 16 + 1, i * 16, 2, 3)
+    d.flush(game, buf)
+    shots.append(screen_pixels(game, texts, font))
+
+    for n, pixels in enumerate(shots, 1):
+        err = compare("%s%d.CAP" % (prefix, n), planes(pixels))
+        if err:
+            errors.append(err)
+    return errors
+
+
+def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--blank":
+        err = compare(sys.argv[2], [bytes(PLANE)] * 4)
+        errors = [err] if err else []
+    elif len(sys.argv) == 2:
+        errors = gfxtest(sys.argv[1])
+    else:
+        sys.stderr.write(__doc__)
+        sys.exit(2)
+    for e in errors:
+        print(e)
+    sys.exit(1 if errors else 0)
+
+
+main()

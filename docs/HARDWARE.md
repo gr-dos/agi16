@@ -54,8 +54,17 @@ is 4 AGI pixels. Dirty rectangles are therefore widened to multiples of
 converts a pair of AGI pixels into their 4 plane nibbles. Each plane is
 written once, selected with the Sequencer map mask, using write mode 0.
 
+**Placement.** The game area's 168 lines start at screen line 8, below
+the status line (text row 0); this is to be confirmed against 2.936.
+In mode 0Dh's default palette, AGI colour n is EGA colour n, so the
+colour map is the identity. Mode 0Dh is set with INT 10h function 00h,
+and the mode agi16 found is put back the same way on exit
+(`MC_VIDEO`), before the timer is restored. That is a BIOS call, which
+is allowed inside INT 24h (above).
+
 **Font:** text is drawn on a 40×25 grid of 8×8 cells, using the ROM 8×8
-font. On EGA, INT 10h AX=1130h gives its address. This avoids shipping a
+font. On EGA, INT 10h AX=1130h gives its address: `BH`=03h for
+characters 00h-7Fh, 04h for 80h-FFh. This avoids shipping a
 font, but has to be checked on real hardware. CGA, if it comes, uses
 F000:FA6E plus the INT 1Fh vector.
 

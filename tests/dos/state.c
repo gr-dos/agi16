@@ -34,7 +34,6 @@ unsigned __cdecl pit_read(void);
 void __cdecl pit_set(unsigned reload);
 unsigned __cdecl spk_get(void);
 void __cdecl spk_set(unsigned bits);
-void __cdecl vid_set_mode(unsigned mode);
 
 /* The vectors agi16 hooks or that DOS gives it (HARDWARE.md). */
 static const unsigned char vectors[] = { 0x08, 0x09, 0x1C, 0x23, 0x24 };

@@ -161,8 +161,10 @@ ARCHITECTURE.md, "Test design".
       input, motion, redrawing) come with their modules.
 - [ ] `pic`: all drawing commands and pens, and the flood fill with its
       fixed span stack.
-- [ ] `gfx_ega`: mode 0Dh, the blit table, dirty rectangles, ROM font
-      text, captures.
+- [x] `gfx_ega`: mode 0Dh, the blit table, dirty rectangles, ROM font
+      text, captures. *Clipping blits against an open text window comes
+      with `text`; the game area's position (line 8) is to be confirmed
+      against 2.936.*
 - [ ] `text`: message windows, restored from the packed buffer; the quit
       prompt.
 - [ ] `view` and `obj`: cel drawing, mirroring, placement, motion,

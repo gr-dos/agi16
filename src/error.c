@@ -7,6 +7,7 @@
 #include <libc16.h>
 
 #include "agi16.h"
+#include "gfx.h"
 #include "timer.h"
 
 unsigned machine_changed;
@@ -16,7 +17,9 @@ static FILE *errfp;
 void machine_restore(void)
 {
     /* In the reverse order of installation (docs/HARDWARE.md): the video
-       mode and the speaker, when those modules arrive, then the timer. */
+       mode, then the timer; the speaker, when the sound module arrives,
+       goes first. */
+    gfx_restore();
     timer_restore();
     machine_changed = 0;
 }
