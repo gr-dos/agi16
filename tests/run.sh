@@ -75,6 +75,12 @@ wdigit lunkact lunktest largs lskip lmid lback lor lnot lsaid"
 # from 80.
 runfail="rdeep rmsg rnoimp rnolog robj rhas"
 
+# Views that fail the load-time check, from step 150, and object games
+# that fail when run, from 170.
+badviews="vshort vnoloop vlooptab vloopoff vnocel vceltab vceloff vwidth0
+vwidth vheight0 vheight vmirror vrowend vwide vloophdr vcelhdr"
+objfail="rnoview rdrawnov rdir rnowhere"
+
 cat > rc.bat <<'EOS'
 @echo off
 if errorlevel 4 goto rc4
@@ -228,6 +234,26 @@ call run 125 /nogfx /cycles:1 /dump:F5.DMP fapart
 call run 127 /nogfx /cycles:1 /dump:F7.DMP fturn
 rem --- the dump's variables, flags and cycle
 call run 126 /nogfx /cycles:3 /dump:ST.DMP state
+rem --- objects (OBJ_GAMES), moved by v6
+call run 130 /nogfx /cycles:40 /dump:O0.DMP oright
+call run 131 /cycles:25 /capture:O1.CAP /dump:O1.DMP oleft
+call run 132 /nogfx /cycles:30 /dump:O2.DMP oup
+call run 133 /nogfx /cycles:20 /dump:O3.DMP odown
+call run 134 /nogfx /cycles:1 /dump:O4.DMP oplace
+call run 135 /nogfx /cycles:8 /dump:O5.DMP ocontrol
+call run 136 /nogfx /cycles:40 /dump:O6.DMP ocontrol
+call run 137 /nogfx /cycles:2 /dump:O7.DMP opri
+call run 138 /nogfx /cycles:50 /dump:O8.DMP ocontact
+call run 139 /nogfx /cycles:12 /dump:O9.DMP oroom
+call run 140 /cycles:8 /capture:ON.CAP /dump:ON.DMP onoshow
+call run 141 /cycles:3 /capture:EG.CAP /dump:EG.DMP ego
+call run 142 /nogfx /cycles:2 /dump:OH.DMP ohide
+call run 145 /nogfx /cycles:1 /dump:OF.DMP ofar
+call run 146 /nogfx /cycles:14 /dump:OL1.DMP olayers
+call run 147 /cycles:21 /capture:OL2.CAP /dump:OL2.DMP olayers
+call run 148 /cycles:1 /capture:ON2.CAP /dump:ON2.DMP onoshow2
+call run 166 /nogfx /cycles:4 /stats obig
+call run 167 /nogfx /cycles:4 /stats osmall
 rem --- malformed input
 EOS
 step=50
@@ -241,6 +267,16 @@ for case in $runfail; do
     step=$((step + 1))
 done
 printf 'call run 86 /check /errout bad\\lbigsaid\n' >> ega.bat
+step=150
+for case in $badviews; do
+    printf 'call run %d /check /errout bad\\%s\n' "$step" "$case" >> ega.bat
+    step=$((step + 1))
+done
+step=170
+for case in $objfail; do
+    printf 'call run %d /nogfx /cycles:2 /errout bad\\%s\n' "$step" "$case" >> ega.bat
+    step=$((step + 1))
+done
 printf 'call run 18 /cycles:2 /errout bad\\robj\n' >> ega.bat
 
 cat > cga.bat <<'EOS'
@@ -277,6 +313,9 @@ rem --- how long world's picture takes to draw, and to show, at XT speed
 call run 109 /nogfx /cycles:2 /fast /stats world
 call run 110 /cycles:2 /fast /stats world
 call run 36 /nogfx /cycles:31 /stats pace
+rem --- objects on the EGA 8086
+call run 143 /nogfx /cycles:40 /dump:MO.DMP oright
+call run 144 /cycles:25 /capture:MO1.CAP oleft
 EOS
 
 # dosbox MACHINE BATCH [-set SETTING]...
@@ -674,13 +713,13 @@ expect 47 <<'EOS'
 2 1:0009 load.pic(v200)
 2 1:000B draw.pic(v200)
 2 1:000D discard.pic(v200)
-2 1:000F animate.obj(o0) [pending]
+2 1:000F animate.obj(o0)
 2 1:0011 load.view(0)
-2 1:0013 set.view(o0,0) [pending]
+2 1:0013 set.view(o0,0)
 2 1:0016 if (isset(f201)) -> true
 2 1:001C reset(f201)
-2 1:001E position(o0,80,140) [pending]
-2 1:0022 draw(o0) [pending]
+2 1:001E position(o0,80,140)
+2 1:0022 draw(o0)
 2 1:0024 show.pic()
 2 1:0025 print(m1) "You are on a sandy beach on Gull Island. Above you, the old lighthouse stands on its headland." [pending]
 2 1:0027 if (equaln(v2,2)) -> false
@@ -778,8 +817,15 @@ blank_capture() {
 }
 
 # map_check STEP MAP DUMP: a dump's planes against a hand-authored map
+# (MAP is a name in tests/expect/pics, or DIR/NAME in tests/expect)
+map_path() {
+    case $1 in
+    */*) echo "$top/tests/expect/$1.map" ;;
+    *) echo "$top/tests/expect/pics/$1.map" ;;
+    esac
+}
 map_check() {
-    if out=$(python3 -I "$top/scripts/check-dump" "$top/tests/expect/pics/$2.map" "$work/$3" 2>&1); then
+    if out=$(python3 -I "$top/scripts/check-dump" "$(map_path "$2")" "$work/$3" 2>&1); then
         ok
     else
         not_ok "step $1: $out"
@@ -788,7 +834,7 @@ map_check() {
 
 # map_capture STEP MAP CAPTURE: a capture of the picture in a map
 map_capture() {
-    if out=$(python3 -I "$top/scripts/check-captures" --map "$top/tests/expect/pics/$2.map" "$work/$3" 2>&1); then
+    if out=$(python3 -I "$top/scripts/check-captures" --map "$(map_path "$2")" "$work/$3" 2>&1); then
         ok
     else
         not_ok "step $1: $out"
@@ -900,6 +946,123 @@ if out=$(python3 -I "$top/scripts/check-dump" --state 3 2=1,7=128,50=77,254=3,25
 else
     not_ok "step 126: $out"
 fi
+
+# objects: the state worked out by hand, and the planes in
+# tests/expect/objs (its README gives the rules, including the skipped
+# first step)
+obj_expect() {
+    s=$1
+    d=$2
+    shift 2
+    if out=$(python3 -I "$top/scripts/check-dump" --expect "$work/$d" "$@" 2>&1); then
+        ok
+    else
+        not_ok "step $s: $out"
+    fi
+}
+for s in "130 oright O0" "131 oleft O1" "132 oup O2" "133 odown O3" \
+         "134 oplace O4" "135 ocontrol8 O5" "136 ocontrol40 O6" \
+         "137 opri O7" "138 ocontact O8" "139 oroom O9" "142 ohide OH" \
+         "143 oright MO" "145 ofar OF" "146 olayers14 OL1" \
+         "147 olayers21 OL2"; do
+    set -- $s
+    rc "$1" 0
+    expect "$1" < /dev/null
+    map_check "$1" "objs/$2" "$3.DMP"
+done
+obj_expect 130 O0.DMP v2=0 o0.x=56 o0.y=100 o0.loop=0 o0.cel=0 o0.dir=3 o0.pri=9 o0.flags=15
+obj_expect 143 MO.DMP v2=0 o0.x=56 o0.y=100 o0.loop=0 o0.cel=0
+obj_expect 131 O1.DMP v2=4 o0.x=0 o0.y=100 o0.loop=1 o0.cel=1 o0.dir=7
+obj_expect 132 O2.DMP v2=1 o0.x=40 o0.y=37 o0.loop=3 o0.pri=4
+obj_expect 133 O3.DMP v2=3 o0.x=40 o0.y=167 o0.loop=2 o0.pri=14
+obj_expect 134 O4.DMP v2=0 o0.x=49 o0.y=101 o1.x=70 o1.y=37 o1.pri=4 o1.flags=15
+obj_expect 135 O5.DMP o0.x=27 f3=1 f0=0 f1=0
+obj_expect 136 O6.DMP o0.x=46 f3=0 f0=1
+obj_expect 137 O7.DMP o0.x=39 f3=1 f1=0
+obj_expect 142 OH.DMP o0.x=39 f1=1
+obj_expect 138 O8.DMP o0.x=55 o0.y=100 o1.x=60 o1.y=100
+obj_expect 139 O9.DMP v0=1 v1=0 v2=0 o0.x=3 o0.y=100
+obj_expect 145 OF.DMP o0.x=0 o0.y=100
+obj_expect 146 OL1.DMP o0.x=31 o0.y=101 o0.loop=3 o1.x=30 o1.y=100 o1.cel=0
+obj_expect 147 OL2.DMP o0.x=31 o0.y=108 o0.loop=2 o0.pri=10 o1.cel=1
+map_capture 147 objs/olayers21 OL2.CAP
+# draw.pic in the same cycle as a marked change: the marks are forgotten
+rc 148 0
+expect 148 < /dev/null
+map_check 148 objs/onoshow2-dump ON2.DMP
+map_capture 148 objs/onoshow2-screen ON2.CAP
+# a 100 x 100 object's save area is freed after new.room: in room 1 the
+# heap holds the same in obig as in osmall
+rc 166 0
+rc 167 0
+hb=$(tr -d '\r' < O166.TXT | sed -n 's/^heap in use: //p')
+hs=$(tr -d '\r' < O167.TXT | sed -n 's/^heap in use: //p')
+if [ -n "$hb" ] && [ "$hb" = "$hs" ]; then
+    ok
+else
+    not_ok "step 166: heap in use ${hb:-?} after the big object's room, ${hs:-?} after the small one's"
+fi
+# with video: the mirrored cel on the screen, on SVGA and the EGA 8086
+map_capture 131 objs/oleft O1.CAP
+rc 144 0
+expect 144 < /dev/null
+map_capture 144 objs/oleft MO1.CAP
+# draw.pic without show.pic: the buffer has the new picture, the screen
+# keeps what was last blitted
+rc 140 0
+expect 140 < /dev/null
+map_check 140 objs/onoshow-dump ON.DMP
+map_capture 140 objs/onoshow-screen ON.CAP
+# Questive's ego, drawn where its room logic puts it (no oracle for the
+# picture yet)
+rc 141 0
+expect 141 < /dev/null
+obj_expect 141 EG.DMP o0.x=80 o0.y=140 o0.view=0 o0.loop=0 o0.pri=12 o0.flags=15
+
+# views that fail the load-time check
+view_message() {
+    case $1 in
+    vshort)   echo 'offset 0x0000: the header is cut off' ;;
+    vnoloop)  echo 'offset 0x0002: no loops' ;;
+    vlooptab) echo 'offset 0x0005: the loop table is cut off' ;;
+    vloopoff) echo 'offset 0x0005: loop offset past the end, loop 0' ;;
+    vnocel)   echo 'offset 0x0007: no cels in loop 0' ;;
+    vceltab)  echo 'offset 0x0007: the cel table is cut off, loop 0' ;;
+    vceloff)  echo 'offset 0x0008: cel offset past the end, cel 0' ;;
+    vwidth0)  echo 'offset 0x000A: cel width not 1-160: 0' ;;
+    vwidth)   echo 'offset 0x000A: cel width not 1-160: 161' ;;
+    vheight0) echo 'offset 0x000B: cel height not 1-168: 0' ;;
+    vheight)  echo 'offset 0x000B: cel height not 1-168: 169' ;;
+    vmirror)  echo 'offset 0x000C: mirrored from a loop the view lacks: 1' ;;
+    vrowend)  echo 'offset 0x000E: a cel row has no end (00), row 0' ;;
+    vwide)    echo 'offset 0x000D: a cel row is wider than the cel, row 0' ;;
+    vloophdr) echo 'offset 0x0005: loop offset into the header, loop 0' ;;
+    vcelhdr)  echo "offset 0x0008: cel offset into its loop's table, cel 0" ;;
+    esac
+}
+step=150
+for case in $badviews; do
+    rc "$step" 2
+    { echo 'logic 0: 6 bytes'; echo "agi16: view 0, $(view_message "$case")"; } | expect "$step"
+    step=$((step + 1))
+done
+# object games that fail when run
+rc 170 2
+expect 170 <<'EOS'
+agi16: logic 0, offset 0x0000: set.view: view 0 is not loaded
+EOS
+rc 171 2
+expect 171 <<'EOS'
+agi16: logic 0, offset 0x0002: draw: object 0 has no view
+EOS
+rc 172 2
+expect 172 <<'EOS'
+agi16: v6 (ego's direction) is 9, not 0-8
+EOS
+rc 173 2
+expect 173 <<'EOS'
+agi16: object 0: there is nowhere on the screen it can stand
+EOS
 
 # a Questive picture drawn and shown: no oracle yet (a person reviews
 # it, docs/ARCHITECTURE.md, "Oracles"); it runs, and the machine is

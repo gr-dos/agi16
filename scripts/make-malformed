@@ -283,6 +283,57 @@ PIC_CASES = [
 ]
 
 
+# Views that fail the load-time check, each view 0 of a game whose logic
+# only returns. Most have one loop at offset 7, after the 5-byte header
+# and its 2-byte loop table; a cel at 10 follows a one-cel loop's table.
+LOOP7 = b"\x00\x00\x01\x00\x00\x07\x00"
+CEL10 = LOOP7 + b"\x01\x03\x00"
+
+
+def view_game(v):
+    return lambda g: fixtures.game(g, [fixtures.logic(F.RETURN)],
+                                   fixtures.words_tok([]), [], [v])
+
+
+VIEW_CASES = [
+    ("vshort", b"\x00\x00\x01"),                       # 3 bytes
+    ("vnoloop", b"\x00\x00\x00\x00\x00"),              # 0 loops
+    ("vlooptab", b"\x00\x00\x02\x00\x00\x07\x00"),     # 2 loops, 1 offset
+    ("vloopoff", b"\x00\x00\x01\x00\x00\x10\x00"),     # loop at 16
+    ("vnocel", LOOP7 + b"\x00"),                       # 0 cels
+    ("vceltab", LOOP7 + b"\x02\x03\x00"),              # 2 cels, 1 offset
+    ("vceloff", LOOP7 + b"\x01\x40\x00"),              # cel at 71
+    ("vwidth0", CEL10 + b"\x00\x01\x00\x00"),          # 0 wide
+    ("vwidth", CEL10 + b"\xa1\x01\x00\x00"),           # 161 wide
+    ("vheight0", CEL10 + b"\x01\x00\x00"),             # 0 high
+    ("vheight", CEL10 + b"\x01\xa9\x00" + b"\x00" * 169),  # 169 high
+    ("vmirror", CEL10 + b"\x01\x01\x90\x00"),          # from loop 1
+    ("vrowend", CEL10 + b"\x01\x01\x00\x11"),          # no 00
+    ("vwide", CEL10 + b"\x02\x01\x00\x13\x00"),        # 3 in 2 wide
+    # a loop at 5, in its own loop table
+    ("vloophdr", b"\x00\x00\x01\x00\x00\x05\x00" + b"\x01\x03\x00"
+                 + b"\x01\x01\x00\x00"),
+    ("vcelhdr", LOOP7 + b"\x01\x01\x00" + b"\x01\x01\x00\x00"),  # cel at 8
+]
+
+
+# Object games that fail when run: a logic, the object tests' view, and
+# a picture
+def object_game(code, pic=b"\xff"):
+    return lambda g: fixtures.game(g, [fixtures.logic(code + F.RETURN)],
+                                   fixtures.words_tok([]), [pic],
+                                   [F.TEST_VIEW])
+
+
+OBJ_CASES = [
+    ("rnoview", F.set_view(0, 0), b"\xff"),             # not loaded
+    ("rdrawnov", F.animate_obj(0) + F.draw(0), b"\xff"),  # no view
+    ("rdir", F.assignn(6, 9), b"\xff"),                 # direction 9
+    # the whole priority screen 0: the fill tests red, which it all is
+    ("rnowhere", F.room(0, (0, 80, 100)), b"\xf2\x00\xf8\x00\x00\xff"),
+]
+
+
 def words_offset(g):
     p = os.path.join(g, "WORDS.TOK")
     w = read(p)
@@ -313,7 +364,9 @@ CASES = [
     ("wlong", "words", words_long),
     ("wdigit", "words", words_digit),
 ] + [(name, None, logic_game(code)) for name, code in SCAN_CASES + RUN_CASES] \
-  + [(name, None, picture_game(pic)) for name, pic in PIC_CASES]
+  + [(name, None, picture_game(pic)) for name, pic in PIC_CASES] \
+  + [(name, None, view_game(v)) for name, v in VIEW_CASES] \
+  + [(name, None, object_game(code, pic)) for name, code, pic in OBJ_CASES]
 
 
 def main():

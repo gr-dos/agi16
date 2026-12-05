@@ -15,6 +15,7 @@ this project, whose sources are on record here.
 | [NAGI](https://github.com/sonneveld/nagi), Nick Sonneveld, 2001-2002 | X11 (MIT-style). `license.txt` says "Copyright (c) 2001, 2001, 2002 Nick Sonneveld". The notice must be kept in all copies and in supporting documentation, and his name may not be used in advertising. | Its README says: "created by disassembling the original AGI executable and writing equivalent C code". The disassembly was published as a separate package. | **Behavioural reference.** Read it to learn semantics, edge cases and data layouts, then write agi16's own code. Copy no code at milestone 1. If code is ever copied, keep the X11 notice in that file and in this document, and record the file and revision. |
 | [AGI Specs](https://agiwiki.sierrahelp.com/index.php/AGI_Specs) (Peter Kelly et al.; v3.0 by Claudio Matsuoka, 1999), AGIWiki | Documentation, with no code license. | Community reverse engineering. | **Primary specification.** Cite chapters in code comments. The command signatures in docs/COVERAGE.md were checked against v3.2 (the ScummVM wiki copy, Tables 6-1 and 6-2 and the Logic chapter). |
 | NAGI's picture code, read for `src/pic.c` | as NAGI above | as NAGI above | `src/picture/pic_render.c` and `src/picture/sbuf_util.c` at revision `12665a3e4e6a`, read in December 2026, for: clamping coordinates to 159 × 167 as they are read; the sloped-line stepping; a relative line's 8-bit wrap; the pen's placement, size and edge handling; the splatter pattern's shift register (seed `texture \| 1`, shift right, XOR `B8h`, draw when the low bits are `10`); which screen the fill tests. **Data copied:** the circle pen masks in `src/pic.c` are derived from NAGI's `circle_data` (every other bit of each row, size 5's unused 12th row left out), so they carry NAGI's X11 notice, in `src/pic.c`, in `LICENSE-NAGI` (attached to every release beside `agi16.exe`) and below. No code was copied. The fill algorithm is agi16's own. The AGI Specs' own chapter 7 page refuses automated fetching, so its tables were not compared directly. |
+| NAGI's object code, read for `src/obj.c` and `src/view.c` | as NAGI above | as NAGI above | `src/view/*.c`, `src/new_room.c` and the main loop in `src/nagi_main.c` at revision `12665a3e4e6a`, read in December 2026, for: the cycle order around logic 0; loop selection by direction (2-3 and 4 loops, none for more in v2); cel cycling; the step, edge codes (`v2`, `v4`, `v5`) and the put-back on contact or a control line; `set.cel` moving an object back inside the screen and skipping its next step; the contact test; the control line test and `f0`/`f3`; the spiral search for a place; draw order by `y`; the pixel rule, including control values kept and objects writing their priority; `f1`; objects not reaching the screen between `draw.pic` and `show.pic`; what `new.room` does to objects. No code or data was copied. **Disclosed in PR #9:** Questive's `docs/agi-backend.md` was also read while planning this, including its passages describing Sierra routines (the spiral, mirroring, `new.room`, the edges, `set.cel`). They were not used: each of those behaviours above comes from NAGI. The checklist under "Decision" now excludes such passages from planning too. |
 | [`agicommands.pas`](http://www.agidev.com/articles/agispec/examples/logic/agicommands.pas) (Peter Kelly), part of the AGI Specs' distribution | Documentation example, with no code license. | A command and argument-type list from AGI Studio, "based on AGICODES.H". Not interpreter source. | Used, with the spec's prose, where the spec's command table is cut off or disagrees with itself (docs/COVERAGE.md lists each case). Facts about the format only; no code copied. |
 | [AGI Studio](https://agistudio.sourceforge.net/help/) help (format descriptions) | GPLv2 project. | Community. | Read for format descriptions only. Copy no code. |
 | [Sarien](https://sourceforge.net/projects/sarien/) | GPL (v2 per SourceForge). | Community, based on the specs. | **Not used.** The issue rules out a Sarien port, and its license does not fit. |
@@ -50,6 +51,27 @@ passages are treated like the source itself:
 
 If a contributor has read the recovered source, they say so in their PR,
 and do not implement the parts of agi16 that it covers.
+
+**Checklist for planning and coding** (strengthened 2026-12-05, after
+PR #9 disclosed reading such passages while planning):
+
+- Exclude the Questive passages that describe Sierra routines **while
+  planning as well as while coding**: do not open them to learn how
+  something works. In Questive's `docs/agi-backend.md` these include
+  everything citing `FindPosn`/`GoodPos` (`FINDPOSN.C`), `MirrorCell`
+  (`CMOBJSBR.ASM`), `NewRoom` (`NEWROOM.C`), `MoveObjs` (`MOVEOBJS.C`)
+  and `SetCel` (`VIEW.C`), and `PICTURE.C`; treat any other passage that
+  names a Sierra source file or routine the same way. Its black-box
+  observations ("Verification", the `%` table, the quit prompt) may be
+  read.
+- Establish behaviour from the AGI Specs, NAGI (behavioural reference)
+  and black-box tests of 2.936 and ScummVM, and record which in the code
+  or the docs.
+- If such a passage was read anyway, say so in the PR, as for the
+  recovered source.
+
+As stated at the top, this is not a clean-room process, and agi16 is not
+described as a clean-room implementation.
 
 ## Test data
 

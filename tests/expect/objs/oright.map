@@ -1,0 +1,11 @@
+# right from (20,100); the wall (priority 0) at x 60, rows 50-150.
+fill 15 4
+v 60 50 150 - 0
+# x 20 + 39 = 59 would put the bottom row on x 59-62, over the wall:
+# that step and every later one are put back, so after cycle 40 ego is
+# at (56,100) (x 56 covers 56-59), loop 0, cel 0
+px 56 98 1 9
+px 57 98 2 9
+h 99 56 59 3 9
+px 57 100 5 9
+px 58 100 5 9

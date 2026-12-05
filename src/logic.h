@@ -31,8 +31,9 @@ extern int logic_stats;
  * (without it, /nogfx); then runs logic 0 once per cycle, each cycle
  * starting v10 twentieths of a second after the last (back to back with
  * /fast). Stops with status 0 after max_cycles cycles (0: no limit) or
- * at quit, blitting the last frame and writing the capture (/capture). The commands of modules not written yet (pictures,
- * objects, text, input, sound) are traced and otherwise skipped.
+ * at quit, blitting the last frame and writing the capture (/capture).
+ * The commands of modules not written yet (text, input, sound) are
+ * traced and otherwise skipped.
  */
 void logic_run(unsigned long max_cycles, int video);
 

@@ -1,0 +1,8 @@
+# the screen: after draw.pic, nothing more reaches it (NAGI), so it
+# keeps what cycle 4 blitted: white, ego at (23,100), cel 0
+fill 15 4
+px 23 98 1 -
+px 24 98 2 -
+h 99 23 26 3 -
+px 24 100 5 -
+px 25 100 5 -

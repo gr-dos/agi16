@@ -10,8 +10,10 @@
  *   "PRI "  26,880 bytes: the priority plane
  *   "VARS"  256 bytes: v0-v255
  *   "FLAG"  32 bytes: f0-f255, f(n) in bit n mod 8 of byte n / 8
+ *   "OBJS"  16 bytes for each animated object, from object 0 (obj.h,
+ *           obj_record)
  *
- * The object and sound sections come with those modules. A reader skips
+ * The sound section comes with that module. A reader skips
  * sections it does not know, by their lengths.
  */
 
@@ -21,6 +23,7 @@
 #include "debug.h"
 #include "dosio.h"
 #include "gfx.h"
+#include "obj.h"
 #include "state.h"
 
 const char *debug_dump_path;
@@ -84,5 +87,12 @@ void debug_dump(const char *path, unsigned long cycle)
             bits[i / 8] |= (unsigned char)(1 << (i % 8));
     section(h, "FLAG", sizeof bits, path);
     dosio_write(h, bits, sizeof bits, path);
+    section(h, "OBJS", (unsigned long)obj_count() * OBJ_RECORD, path);
+    for (i = 0; i < obj_count(); i++) {
+        unsigned char r[OBJ_RECORD];
+
+        obj_record(i, r);
+        dosio_write(h, r, OBJ_RECORD, path);
+    }
     dosio_close(h, path);
 }

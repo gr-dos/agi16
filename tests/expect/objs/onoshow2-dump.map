@@ -1,0 +1,8 @@
+# in cycle 1: picture 0 shown, ego drawn at (20,100), picture 1 (blue)
+# drawn. The buffer: blue, ego (not moved: set.view's skipped step), cel 1
+fill 1 4
+px 20 98 9 9
+px 21 98 10 9
+h 99 20 23 11 9
+px 21 100 12 9
+px 22 100 12 9

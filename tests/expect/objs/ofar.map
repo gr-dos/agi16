@@ -1,0 +1,12 @@
+# the whole priority screen 0 but row 100, x 0-3 (4). Ego positioned at
+# (255,255): the spiral (whose reach is set by the farthest place on the
+# screen, 255 pixels away) finds (0,100), the only place. Cel 1 after
+# cycle 1, priority 9; rows 98-99 are over walls (0), whose column below
+# reaches 4 at row 100: drawn, and the 0 stays
+fill 15 0
+h 100 0 3 - 4
+px 0 98 9 0
+px 1 98 10 0
+h 99 0 3 11 0
+px 1 100 12 9
+px 2 100 12 9

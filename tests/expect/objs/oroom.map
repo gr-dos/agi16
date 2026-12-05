@@ -1,0 +1,10 @@
+# room 0: right from (150,100); x 156 (156 + 4 = 160) after cycle 7;
+# cycle 8 meets the right edge (v2 2); cycle 9's logic calls new.room(1),
+# which puts ego at x 0. Cycle 10 draws it there, unmoved by set.view (it
+# is inside the screen), and steps it; after cycle 12, (3,100), cel 1.
+fill 15 4
+px 3 98 9 9
+px 4 98 10 9
+h 99 3 6 11 9
+px 4 100 12 9
+px 5 100 12 9

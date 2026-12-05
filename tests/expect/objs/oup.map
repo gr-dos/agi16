@@ -1,0 +1,4 @@
+# up from (40,60): y 37 after cycle 24 (23 steps), then held below the
+# horizon (36), v2 1. Loop 3 (all 13), priority band 4 at row 37
+fill 15 4
+rect 40 35 43 37 13 4

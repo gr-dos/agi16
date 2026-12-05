@@ -1,0 +1,16 @@
+# water (3) along row 100, then a signal line (2) at x 30 and a block
+# line (1) at x 50, rows 90-110. Ego right from (20,100); after cycle 8
+# at (27,100), cel 0, its bottom row on x 27-30: over the signal (f3).
+fill 15 4
+h 100 0 159 - 3
+v 30 90 110 - 2
+v 50 90 110 - 1
+px 27 98 1 9
+px 28 98 2 9
+h 99 27 29 3 9
+# (30,99) is on the signal line, whose column below is 2 to row 110,
+# then 4: drawn, and stays 2
+px 30 99 3 2
+# over water: drawn, priority 9
+px 28 100 5 9
+px 29 100 5 9

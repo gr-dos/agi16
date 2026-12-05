@@ -1,0 +1,9 @@
+# picture 0 (white) shown, ego right from (20,100); cycle 5 draws
+# picture 1 (blue) and never shows it. The buffer: blue, ego at (27,100)
+# after cycle 8, cel 0
+fill 1 4
+px 27 98 1 9
+px 28 98 2 9
+h 99 27 30 3 9
+px 28 100 5 9
+px 29 100 5 9

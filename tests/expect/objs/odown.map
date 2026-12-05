@@ -1,0 +1,4 @@
+# down from (40,150): y 167 after cycle 18, then held at the bottom, v2
+# 3. Loop 2 (all 6), priority band 14 at row 167
+fill 15 4
+rect 40 165 43 167 6 14

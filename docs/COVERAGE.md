@@ -150,15 +150,15 @@ argument (0 only in 2.089), and `print.at` / `print.at.v` take 4
 | 30 | 1E | `load.view` | `n` | M1: done |
 | 31 | 1F | `load.view.v` | `v` |  |
 | 32 | 20 | `discard.view` | `n` |  |
-| 33 | 21 | `animate.obj` | `o` | M1 |
+| 33 | 21 | `animate.obj` | `o` | M1: done |
 | 34 | 22 | `unanimate.all` | — |  |
-| 35 | 23 | `draw` | `o` | M1 |
+| 35 | 23 | `draw` | `o` | M1: done |
 | 36 | 24 | `erase` | `o` |  |
-| 37 | 25 | `position` | `onn` | M1 |
+| 37 | 25 | `position` | `onn` | M1: done |
 | 38 | 26 | `position.v` | `ovv` |  |
 | 39 | 27 | `get.posn` | `ovv` |  |
 | 40 | 28 | `reposition` | `ovv` |  |
-| 41 | 29 | `set.view` | `on` | M1 |
+| 41 | 29 | `set.view` | `on` | M1: done |
 | 42 | 2A | `set.view.v` | `ov` |  |
 | 43 | 2B | `set.loop` | `on` |  |
 | 44 | 2C | `set.loop.v` | `ov` |  |
