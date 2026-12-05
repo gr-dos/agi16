@@ -25,7 +25,10 @@ extern unsigned machine_changed;
 #define MC_INT8   0x0001        /* the INT 8 vector (timer.c) */
 #define MC_PIT    0x0002        /* PIT channel 0's rate (timer.c) */
 
-/* Undoes everything in machine_changed. Safe to call more than once. */
+/* Undoes everything in machine_changed. Safe to call more than once. It
+   makes no DOS call, because the INT 24h handler calls it before letting
+   DOS abort agi16 (docs/HARDWARE.md, "Critical errors"); BIOS calls are
+   allowed there. */
 void machine_restore(void);
 
 /*

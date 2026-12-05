@@ -149,6 +149,15 @@ rem --- critical errors (docs/HARDWARE.md): the handler under DOS 5.0,
 rem --- and an injected error on the 3rd read (VIEWDIR) and the 8th
 rem --- (logic 0's body, in VOL.0)
 call run 9 /int24test
+rem --- the answers DOS 3+ allows: Ignore only; Retry only, and none but
+rem --- Abort, where the handler restores the machine before aborting
+call run 88 /int24test:20
+call run 89 /int24test:10
+call run 90 /int24test:00
+call run 15 /int24test:xyz
+rem --- installing and restoring the timer twice; atexit failing
+call run 91 /timertest
+call run 92 /nogfx /errout /fault:atexit world
 call run 10 /check /errout /fault:read:3 hello
 call run 11 /check /errout /fault:read:8 hello
 rem --- bad switches
@@ -198,6 +207,8 @@ call run 30 --info
 call run 31 --version
 rem --- critical errors under DOS 2.11: Ignore, never Fail
 call run 32 /int24test
+call run 37 /int24test:00
+call run 38 /timertest
 call run 33 /check /errout /fault:read:8 hello
 rem --- the largest fixture in 256 KB on an 8086
 call run 34 /check world
@@ -431,6 +442,57 @@ code: 2
 drive: 1
 pending: 1
 DOS calls: 0
+machine changed: 3
+EOS
+# Ignore only: Ignore, and the timer stays for the orderly exit
+rc 88 0
+expect 88 <<'EOS'
+action: 0
+code: 2
+drive: 1
+pending: 1
+DOS calls: 0
+machine changed: 3
+EOS
+# Retry only, or nothing but Abort: DOS would turn Fail into Abort, so
+# the handler restores the machine itself, with no DOS call, and aborts
+rc 89 0
+expect 89 <<'EOS'
+action: 2
+code: 2
+drive: 1
+pending: 1
+DOS calls: 0
+machine changed: 0
+EOS
+rc 90 0
+expect 90 <<'EOS'
+action: 2
+code: 2
+drive: 1
+pending: 1
+DOS calls: 0
+machine changed: 0
+EOS
+rc 15 1
+expect 15 < /dev/null
+# a second install changes nothing and does not chain to itself; restoring
+# twice is harmless
+rc 91 0
+expect 91 <<'EOS'
+installed: 3
+installed again: 3
+vector is agi16's: yes
+previous is agi16's: no
+ticking: yes
+restored: 0
+vector is agi16's: no
+restored again: 0
+EOS
+# atexit failing: status 3 before anything changed
+rc 92 3
+expect 92 <<'EOS'
+agi16: cannot register the exit handler
 EOS
 rc 10 2
 expect 10 <<'EOS'
@@ -749,6 +811,28 @@ code: 2
 drive: 1
 pending: 1
 DOS calls: 0
+machine changed: 3
+EOS
+# DOS 2.x sets no allowed-answer flags and allows Ignore: never Abort
+rc 37 0
+expect 37 <<'EOS'
+action: 0
+code: 2
+drive: 1
+pending: 1
+DOS calls: 0
+machine changed: 3
+EOS
+rc 38 0
+expect 38 <<'EOS'
+installed: 3
+installed again: 3
+vector is agi16's: yes
+previous is agi16's: no
+ticking: yes
+restored: 0
+vector is agi16's: no
+restored again: 0
 EOS
 rc 33 2
 expect 33 <<'EOS'

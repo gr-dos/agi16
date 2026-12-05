@@ -9,13 +9,24 @@
 #define TIMER_HZ        60
 #define TICKS_PER_DELAY 3       /* v10 counts twentieths of a second */
 
-/* Hooks INT 8 and sets PIT channel 0 to 60 Hz, recording each step in
-   machine_changed, so that machine_restore() undoes them. */
+/* Registers machine_restore() with atexit (exiting with status 3 if it
+   cannot, before changing anything), then hooks INT 8 and sets PIT
+   channel 0 to 60 Hz, setting MC_INT8 and MC_PIT in machine_changed, all
+   with interrupts off. Does nothing if the timer is already installed.
+   It assumes the BIOS's own PIT setting on entry (docs/HARDWARE.md). */
 void timer_install(void);
 
-/* Undoes timer_install's recorded steps in reverse order: the PIT rate,
-   then the INT 8 vector. Called by machine_restore(). */
+/* Undoes timer_install's recorded steps in reverse order, with
+   interrupts off: the PIT rate, then the INT 8 vector. Makes no DOS or
+   BIOS call. Called by machine_restore(). */
 void timer_restore(void);
+
+/* /fault:atexit: make timer_install's atexit registration fail. */
+extern int timer_fault_atexit;
+
+/* /timertest: install twice, check the vector and that it ticks,
+   restore twice, report each step, and exit. */
+void timer_test(void);
 
 /* Ticks since timer_install (60.001 a second). */
 unsigned long timer_ticks(void);
@@ -25,9 +36,11 @@ unsigned long timer_ticks(void);
 unsigned long timer_bios_ticks(void);
 
 /* src/int8.asm */
-void __cdecl tmr_hook(void);
-void __cdecl tmr_unhook(void);
-void __cdecl tmr_pit(unsigned control, unsigned divisor);
+void __cdecl tmr_install(unsigned __far *changed);
+void __cdecl tmr_remove(unsigned __far *changed);
 unsigned long __cdecl tmr_ticks(void);
+void __far * __cdecl tmr_prev(void);
+void __far * __cdecl tmr_vector(void);
+void __far * __cdecl tmr_handler(void);
 
 #endif

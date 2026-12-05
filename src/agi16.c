@@ -20,6 +20,7 @@
 #include "dosio.h"
 #include "heap.h"
 #include "logic.h"
+#include "timer.h"
 #include "res.h"
 #include "video.h"
 
@@ -59,8 +60,11 @@ static void usage(FILE *fp)
         "  /fast          run cycles back to back, ignoring the game's delay\n"
         "  /stats         at the end, print the cycles run and the ticks passed\n"
         "  /errout        write diagnostics to standard output\n"
-        "  /int24test     test the critical-error handler, and exit\n"
-        "  /fault:read:N  make the Nth file read meet a critical error\n", fp);
+        "  /int24test[:HH]  test the critical-error handler with the INT 24h\n"
+        "                 flags HH (hex; default 38), and exit\n"
+        "  /timertest     test installing and restoring the timer, and exit\n"
+        "  /fault:read:N  make the Nth file read meet a critical error\n"
+        "  /fault:atexit  make registering the exit handler fail\n", fp);
 }
 
 static void put_uint(unsigned long n, FILE *fp)
@@ -145,7 +149,7 @@ static void check_all(void)
 int main(int argc, char **argv)
 {
     const char *dir = NULL;
-    int check = 0, int24test = 0, nogfx = 0;
+    int check = 0, int24test = -1, timertest = 0, nogfx = 0;
     unsigned long cycles = 0;
     int i;
 
@@ -183,7 +187,20 @@ int main(int argc, char **argv)
         } else if (stricmp(a, "/errout") == 0) {
             err_to_stdout();
         } else if (stricmp(a, "/int24test") == 0) {
-            int24test = 1;
+            int24test = 0x38;           /* Fail, Retry and Ignore allowed */
+        } else if (strnicmp(a, "/int24test:", 11) == 0) {
+            char *end;
+            unsigned long n = strtoul(a + 11, &end, 16);
+
+            if (*end != '\0' || end == a + 11 || n > 0xFF) {
+                bad_arg("bad INT 24h flags", a);
+                return EXIT_USAGE;
+            }
+            int24test = (int)n;
+        } else if (stricmp(a, "/timertest") == 0) {
+            timertest = 1;
+        } else if (stricmp(a, "/fault:atexit") == 0) {
+            timer_fault_atexit = 1;
         } else if (strnicmp(a, "/fault:read:", 12) == 0) {
             char *end;
             unsigned long n = strtoul(a + 12, &end, 10);
@@ -205,8 +222,13 @@ int main(int argc, char **argv)
     }
 
     dosio_init();
-    if (int24test)
-        dosio_int24test();
+    if (int24test >= 0) {
+        /* with the timer in, to see whether the handler restored it */
+        timer_install();
+        dosio_int24test((unsigned char)int24test);
+    }
+    if (timertest)
+        timer_test();
     signal(SIGINT, on_break);
 
     /* /check and /nogfx set no video mode, so they need no EGA. */
