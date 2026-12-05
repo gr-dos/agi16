@@ -1,0 +1,11 @@
+# as ocontrol8; the block line at x 50 stops ego at (46,100), its bottom
+# row all water (f0), cel 0 after cycle 40
+fill 15 4
+h 100 0 159 - 3
+v 30 90 110 - 2
+v 50 90 110 - 1
+px 46 98 1 9
+px 47 98 2 9
+h 99 46 49 3 9
+px 47 100 5 9
+px 48 100 5 9

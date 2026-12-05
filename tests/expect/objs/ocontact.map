@@ -1,0 +1,14 @@
+# object 1 standing at (60,100); ego right from (20,100). At x 56 ego's
+# right edge (56 + 4) reaches object 1's left: contact, put back. After
+# cycle 50 ego is at (55,100); both on cel 0
+fill 15 4
+px 55 98 1 9
+px 56 98 2 9
+h 99 55 58 3 9
+px 56 100 5 9
+px 57 100 5 9
+px 60 98 1 9
+px 61 98 2 9
+h 99 60 63 3 9
+px 61 100 5 9
+px 62 100 5 9

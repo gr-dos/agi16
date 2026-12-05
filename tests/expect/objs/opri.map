@@ -1,0 +1,11 @@
+# priority 14 at x 40 and 41, rows 90-110; at x 42 a signal line in rows
+# 90-105 and 14 in rows 106-110. Ego standing at (39,100) (priority 9),
+# cel 0 after cycle 2. Only column 39 shows: 14 hides 9, and so does the
+# signal line at (42,99), whose column below reaches 14 at row 106.
+fill 15 4
+v 40 90 110 - 14
+v 41 90 110 - 14
+v 42 106 110 - 14
+v 42 90 105 - 2
+px 39 98 1 9
+px 39 99 3 9

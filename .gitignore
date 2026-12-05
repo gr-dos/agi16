@@ -3,8 +3,8 @@
 *.err
 *.exe
 *.map
-# ... but not the hand-authored expected picture maps
-!tests/expect/pics/*.map
+# ... but not the hand-authored expected maps
+!tests/expect/**/*.map
 /build/
 __pycache__/
 *.pyc

@@ -1,0 +1,3 @@
+# the whole priority screen 15 (a priority fill from (0,0)); ego
+# standing at (39,100), priority 9, is hidden everywhere: nothing drawn
+fill 15 15

@@ -1,0 +1,19 @@
+# a wall (0) along row 100. Ego positioned at (50,100), on it: the
+# spiral tries (49,100), on the wall, then (49,101), clear. Object 1
+# positioned at (70,20), above the horizon: moved to y 37. Both drawn
+# in cycle 1, then their cels advance to 1.
+fill 15 4
+h 100 0 159 - 0
+# object 1 at (70,37), priority 4
+px 70 35 9 4
+px 71 35 10 4
+h 36 70 73 11 4
+px 71 37 12 4
+px 72 37 12 4
+# ego at (49,101), priority 9; its middle row is over the wall, which
+# stays 0 (below it is 4, which does not hide priority 9)
+px 49 99 9 9
+px 50 99 10 9
+h 100 49 52 11 0
+px 50 101 12 9
+px 51 101 12 9
