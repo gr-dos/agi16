@@ -74,6 +74,12 @@ int logic_fast;
 int logic_stats;
 
 static unsigned long ticks_start, bios_start;
+static unsigned long cycle_tick;        /* when this cycle began */
+
+unsigned long logic_cycle_tick(void)
+{
+    return cycle_tick;
+}
 
 /* Loaded resources. A logic's bytecode starts 2 bytes in. */
 struct loaded {
@@ -787,7 +793,7 @@ static int run(unsigned num, unsigned depth)
                 err_str(" is not loaded");
                 err_end(EXIT_DATA);
             }
-            snd_start(a[0], sounds[a[0]].p, a[1]);
+            snd_start(a[0], sounds[a[0]].p, sounds[a[0]].len, a[1]);
             break;
         case A_STOP_SOUND:
             snd_stop();
@@ -825,7 +831,7 @@ void logic_run(unsigned long max_cycles, int video)
     if (video)
         gfx_install();
     timer_snapshot(&ticks_start, &bios_start);
-    last = ticks_start;
+    last = cycle_tick = ticks_start;
     /* The cycle count never wraps: with no limit it stops at
        4,294,967,295, and /cycles can be as high as that. */
     for (cycle = 1;; cycle += cycle != 0xFFFFFFFFul) {
@@ -843,7 +849,7 @@ void logic_run(unsigned long max_cycles, int video)
                 input_poll();
         snd_poll();
         input_poll();
-        last = timer_ticks();
+        last = cycle_tick = timer_ticks();
         /* Steps 4-7: ego's direction, logic 0, the objects, the
            screen */
         obj_cycle_before();

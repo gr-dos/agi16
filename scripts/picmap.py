@@ -202,18 +202,20 @@ def dump_objects(path):
 
 
 def dump_sound(path):
-    """A dump's SND section: {"num", "note", "speaker"} (num and note
-    0xFFFF for none), or None if it has none."""
+    """A dump's SND section: {"num", "note", "speaker", "age"} (num and
+    note 0xFFFF for none; age, the ticks between the cycle's start and
+    the sample), or None if it has none."""
     cycle, s = read_dump(path)
     data = s.get("SND ")
     if data is None:
         return None
-    if len(data) != 6:
-        raise MapError("%s: section 'SND ' has %d bytes, not 6"
+    if len(data) != 8:
+        raise MapError("%s: section 'SND ' has %d bytes, not 8"
                        % (path, len(data)))
     return {"num": int.from_bytes(data[0:2], "little"),
             "note": int.from_bytes(data[2:4], "little"),
-            "speaker": data[4]}
+            "speaker": data[4],
+            "age": int.from_bytes(data[6:8], "little")}
 
 
 def dump_state(path):

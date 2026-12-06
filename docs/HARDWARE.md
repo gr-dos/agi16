@@ -101,7 +101,8 @@ PC speaker sound is **required in milestone 1**.
     player then chooses to play on (NAGI).
   - A note of duration 0 is skipped (NAGI). The handler skips at most
     16 in one tick and goes on at the next, so a voice of thousands of
-    them cannot hold the interrupt for long.
+    them cannot hold the interrupt for long; the speaker is off while
+    it does, since the note before has ended.
   - The PC speaker cannot change its volume: an attenuation below 15
     plays at full volume.
 - **Concurrency.** Sound plays during gameplay. The interrupt handler
@@ -116,7 +117,11 @@ PC speaker sound is **required in milestone 1**.
 - **Exit.** Every orderly exit path stops playback (below), which turns
   the speaker off (port 61h bits 0-1 cleared), before the timer and the
   heap are touched. `MC_SPEAKER`, set when a sound first starts, makes
-  `machine_restore()` do it. PIT channel 2 is left with the last note's
+  `machine_restore()` do it. Until then agi16 does not touch port 61h:
+  `stop.sound`, `new.room`, `quit` and `sound` with `f9` clear leave a
+  speaker another program left on as it was (step 240). Once agi16 has
+  played a sound, stopping and the exit turn the speaker off, rather
+  than restoring a tone found at start. PIT channel 2 is left with the last note's
   divisor: the BIOS sets it again for each beep, and `state` does not
   record it.
 
@@ -166,7 +171,9 @@ memory, and that a completion is never credited to the wrong sound.
   flag.
 - **Freeing.** A sound resource is freed only after detaching. `res_free`
   of a sound resource calls `snd_stop()` first if that resource is
-  playing. `new.room` calls `snd_stop()` before it frees the room's
+  playing. The handler moves only the pointer's offset: a resource lies
+  in one segment, since libc16's far heap never lets a block cross one
+  (its `docs/spec/heap.md`; `src/heap.h`), and `snd_start` checks it. `new.room` calls `snd_stop()` before it frees the room's
   resources. `machine_restore()` calls `snd_stop()` before it restores
   INT 8 and the PIT, and before anything is freed. The heap never moves
   a block, so the far pointer stays valid for as long as it is attached.

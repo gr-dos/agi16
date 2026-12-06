@@ -70,6 +70,7 @@ TIMER_TEXT segment word public 'CODE'
         public  _snd_unlock
         public  _snd_speaker
         public  _snd_speaker_off
+        public  _snd_speaker_on
 
 old8    dd      0               ; the previous INT 8 handler
 dgroup_seg dw   0               ; DGROUP, for the handler's DS
@@ -126,6 +127,11 @@ chain:
 ; divider of 0 turns it off for the note. The PC speaker cannot vary its
 ; volume, so any other attenuation plays at full. DS is DGROUP; AX is
 ; free; BX, CX, DX and ES are kept.
+;
+; Only BX moves, never ES: the whole resource lies in one segment
+; (res_alloc's far blocks never cross one: heap.h), and snd_scan has
+; checked that every note, and the FF FF that ends the voice, lies within
+; the resource, so the step never reads past the FF FF.
 snd_step proc near
         assume  ds:DGROUP
         push    bx
@@ -142,9 +148,9 @@ step_next:
         or      ax,ax
         jnz     step_note
         loop    step_next
-        mov     word ptr _snd_note,bx   ; still zero: on from here next tick
-        mov     _snd_left,1
-        jmp     step_done
+        mov     word ptr _snd_note,bx   ; still zero: on from here next tick,
+        mov     _snd_left,1             ; silent meanwhile, since the note
+        jmp     step_off                ; before has ended
 step_note:
         mov     word ptr _snd_note,bx
         mov     _snd_left,ax
@@ -231,6 +237,15 @@ _snd_speaker_off proc far
         out     61h,al
         retf
 _snd_speaker_off endp
+
+; void snd_speaker_on(void);       sets them, as another program might
+;                                  leave them (/sndtest)
+_snd_speaker_on proc far
+        in      al,61h
+        or      al,3
+        out     61h,al
+        retf
+_snd_speaker_on endp
 
 ; void tmr_install(unsigned __far *changed);
 ; Points INT 8 at the handler and sets PIT channel 0 to mode 2 at

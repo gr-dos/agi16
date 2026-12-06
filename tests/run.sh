@@ -374,6 +374,12 @@ call run 234 /nogfx /cycles:2 /errout sbad2
 call run 235 /check /errout sbad3
 call run 236 /check /errout sbad4
 call run 239 /check ssnd
+call run 241 /nogfx /cycles:5 /keys:KS6.TXT /dump:TX.DMP stext
+call run 242 /nogfx /cycles:7 /keys:KS7.TXT /dump:SA.DMP ssnd
+rem --- a speaker on before agi16, which never plays a sound, stays on
+state /break:speaker
+call run 240 /nogfx /cycles:10 /dump:SO.DMP sown
+state /restore
 EOS
 # The text scripts: a capture of each window while it waits, then its
 # reply. KT's first reply ("a") is ignored, and the dump and capture
@@ -435,6 +441,8 @@ printf '1 dump\n3 dump\n4 dump\n' > KS2.TXT
 printf '1 dump\n3 dump\n4 dump\n5 dump\n30 dump\n' > KS3.TXT
 printf '1 dump\n2 dump\n4 dump\n5 dump\n6 dump\n' > KS4.TXT
 printf '3 key break\n' > KS5.TXT
+printf '1 dump\n3 dump\n4 dump\n' > KS6.TXT
+printf '6 dump\n' > KS7.TXT
 step=50
 for case in $malformed; do
     printf 'call run %d /check /errout bad\\%s\n' "$step" "$case" >> ega.bat
@@ -500,6 +508,8 @@ call run 220 /nogfx /cycles:4 /stats /keys:KL.TXT tloop
 rem --- sound on the 8086
 call run 237 /sndtest
 call run 238 /cycles:40 /dump:MS.DMP ssnd
+call run 243 /cycles:5 /keys:KS6.TXT /dump:MX.DMP stext
+call run 244 /nogfx /cycles:7 /keys:KS7.TXT /dump:MA.DMP ssnd
 EOS
 
 # dosbox MACHINE BATCH [-set SETTING]...
@@ -1456,12 +1466,14 @@ note "self-referring messages on the 8086 at cycles=300: $t220 ticks for 4 cycle
 # attenuation; 1 is 3,000 ticks sounding. v10 is 1 (3 ticks a cycle).
 # snd.num and snd.note 65535: none; snd.speaker 3: sounding.
 #
-# 221: /sndtest's own voices: f9 clear, replacement with a completion
-# left pending, stopping, a shared flag, zero-length notes, forgetting
+# 221: /sndtest's own voices: a speaker it has not used left alone, f9
+# clear, replacement with a completion left pending, stopping, a shared
+# flag and a note's length timed from its start, zero-length notes, the
+# speaker off while they are skipped, forgetting
 rc 221 0
 expect 221 <<'EOS'
+unused speaker kept on: 3
 f9 clear, flag at once: 1
-f9 clear, speaker: 0
 A ended, flag before the main loop sees it: 0
 B started, A's flag: 1
 B started, B's flag: 0
@@ -1473,10 +1485,14 @@ stopped again, B's flag: 0
 shared flag, B started: 0
 shared flag, B playing: 0
 shared flag, B ended: 1
-B's ticks, at least 20: 1
+B's 30 ticks, 30 or 31 from the start: 1
 ended, speaker: 0
 zero notes, flag: 1
-zero notes, 3 to 7 ticks: 1
+zero notes, 5 or 6 ticks: 1
+gap, ticks on: 3
+gap, ticks off: 2
+gap, ticks on again: 3
+gap, flag: 1
 forget another, flag: 0
 forget its own, flag: 1
 forget its own, speaker: 0
@@ -1602,6 +1618,40 @@ rc 238 0
 expect 238 < /dev/null
 obj_expect 238 MS.DMP@+ f200=1 snd.num=65535 snd.speaker=0
 obj_expect 238 MS.DMP@+ v200=15..35
+# 241 and 243 (the 8086): sound 0 plays on through a 90-tick window in
+# cycle 3. As the window opens (its cycle's dump), the first note sounds;
+# the sound ends inside the window, but f210 is still clear when the
+# window closes (f152 records it, in the same cycle); the main loop sets
+# it at the start of cycle 4, with the speaker off.
+# (the loop's names are its own: obj_expect sets s and d)
+for tx_step in 241 243; do
+    tx_dump=TX.DMP
+    [ $tx_step = 243 ] && tx_dump=MX.DMP
+    rc $tx_step 0
+    expect $tx_step < /dev/null
+    obj_expect $tx_step $tx_dump@3 f210=0 snd.num=0 snd.note=0 snd.speaker=3
+    obj_expect $tx_step $tx_dump@4 f210=1 f152=0 snd.num=65535 snd.speaker=0
+done
+# 242 and 244 (the 8086): the first dump, mid-note (cycle 6, about tick
+# 12 of sound 0), creates the file, which can take tens of ticks (on the
+# 8086, writing the record takes longer still); the sound is sampled
+# before that: the first note, sounding, in the cycle's first ticks (at
+# most 1 on the fast machine, 4 on the 8086, whose cycle takes longer)
+for sa_step in 242 244; do
+    sa_dump=SA.DMP
+    sa_age=0..1
+    [ $sa_step = 244 ] && sa_dump=MA.DMP && sa_age=0..4
+    rc $sa_step 0
+    expect $sa_step < /dev/null
+    obj_expect $sa_step $sa_dump@6 snd.num=0 snd.note=0 snd.speaker=3 snd.age=$sa_age
+done
+# 240: the speaker on before agi16 (state /break:speaker), which stops
+# a sound, plays one with f9 clear, changes room and quits without ever
+# playing one: the state records before and after match, speaker on
+rc 240 0
+expect 240 < /dev/null
+check "step 240: the speaker on before" grep -q '^speaker: 3' S240A.TXT
+obj_expect 240 SO.DMP@+ f209=1 snd.num=65535 snd.speaker=3
 # 219: a reply that no window took (hello waits only in cycle 2)
 rc 219 1
 expect 219 <<'EOS'

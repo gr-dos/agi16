@@ -14,7 +14,8 @@ void snd_scan(unsigned num, const unsigned char *res, unsigned len);
 /* sound(n, f): stops the sound playing (setting its flag), resets f and
    plays the first voice of res, sound n, setting f when it ends. With
    f9 clear it plays nothing and sets f at once (NAGI). */
-void snd_start(unsigned num, const unsigned char *res, unsigned f);
+void snd_start(unsigned num, const unsigned char *res, unsigned len,
+               unsigned f);
 
 /* stop.sound, and new.room, quit and the exit: stops the sound playing,
    turns the speaker off, and sets the sound's flag once, if it belongs
@@ -49,6 +50,7 @@ unsigned __cdecl snd_lock(void);
 void __cdecl snd_unlock(unsigned flags);
 unsigned __cdecl snd_speaker(void);
 void __cdecl snd_speaker_off(void);
+void __cdecl snd_speaker_on(void);      /* /sndtest only */
 extern const unsigned char __far * volatile __cdecl snd_note;
 extern volatile unsigned __cdecl snd_left;
 extern volatile unsigned __cdecl snd_inst;

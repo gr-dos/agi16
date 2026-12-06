@@ -19,7 +19,8 @@ oN.FIELD=VALUE for object N's view, loop, cel, x, y, pri, dir, motion,
 step, steptime, cycletime or flags (bit 0 animated, 1 drawn, 2
 updating, 3 cycling; src/obj.h), or vis.X.Y=C / pri.X.Y=C for a pixel of
 the visual or priority plane, or vis.all=C / pri.all=C for every pixel,
-or snd.num, snd.note or snd.speaker for the SND section (65535: none).
+or snd.num, snd.note, snd.speaker or snd.age for the SND section
+(65535: none; age, the ticks from the cycle's start to the sample).
 A value LO..HI accepts any from LO to HI.
 
 --records checks the cycles of the file's records, in order: CYCLES is

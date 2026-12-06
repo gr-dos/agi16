@@ -361,11 +361,13 @@ n in bit n mod 8 of byte n / 8), then `OBJS`, 16 bytes for each animated
 object from object 0: number, view, loop, cel, x and y (16 bits,
 signed), priority, direction, motion (0, normal), step size, step time,
 cycle time, flags (bit 0 animated, 1 drawn, 2 updating, 3 cycling), and
-a zero byte. Then `SND `, 6 bytes: the sound playing (16 bits, FFFF
+a zero byte. Then `SND `, 8 bytes: the sound playing (16 bits, FFFF
 for none), the index of its note playing (16 bits, FFFF for none or
-before the first note), port 61h's speaker bits (3 while sounding), and
-a zero byte; the note and the speaker are read at the moment of the
-dump, so they depend on time, not only on the cycle. A reader skips
+before the first note), port 61h's speaker bits (3 while sounding), a
+zero byte, and the ticks from the cycle's start to the sample (16 bits,
+at most FFFF). The sound plays on during a dump, so it is sampled
+before the file is created or written; the note and the speaker depend
+on time, not only on the cycle, and the age shows when they were read. A reader skips
 sections it does not know. A dump file holds one record for each dump,
 one after another: each `dump` line of the key script, then the end of
 the run.

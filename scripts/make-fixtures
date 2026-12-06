@@ -40,10 +40,12 @@ docs/COVERAGE.md.
     tmsg, tquit, tquit2, tvis, twindow, tloop
             message windows and the quit prompt (TEXT_GAMES), whose
             windows tests/run.sh checks against captures
-    ssnd, srep, srep2, sstop, sroom, squit, serr, sf9, snl
+    ssnd, srep, srep2, sstop, sroom, squit, serr, sf9, snl, sown
             sounds 0 (60 ticks) and 1 (50 seconds) played, replaced,
             stopped, cut off by new.room, quit and an error, and with f9
-            clear (SOUND_GAMES); snl plays one never loaded
+            clear (SOUND_GAMES); snl plays one never loaded; sown stops
+            and quits without ever playing one
+    stext   sound 0 playing on through a timed window (SOUND_TEXT_GAMES)
     sbad1, sbad2, sbad3, sbad4
             a malformed sound each, loaded by logic 0 (BAD_SOUNDS)
     ikeys   ego at (20,100) on a blank picture, with keys mapped by
@@ -778,6 +780,22 @@ SOUND_GAMES = {
                    3: set_flag(9) + play(0, 208), 5: reset(9)}),
     # sound 0 never loaded
     "snl": cycles({1: room(0) + play(0, 200)}),
+    # never plays a sound: stop.sound (cycle 1), sound with f9 clear
+    # (cycle 2, flag 209), new.room (3) and quit (4), which must all
+    # leave a speaker agi16 has not used as it was
+    "sown": cycles({1: SND_1 + STOP_SOUND, 2: reset(9) + play(0, 209),
+                    3: new_room(1), 4: quit_game()}),
+}
+
+# a sound plays on through a timed window: sound 0 (60 ticks, flag 210)
+# from cycle 2; in cycle 3 a window waits 3 half-seconds (90 ticks), and
+# after it f152 records whether f210 is already set (it must not be: the
+# main loop sets it at the start of the next cycle)
+SOUND_TEXT_GAMES = {
+    "stext": (cycles({1: SND_1, 2: play(0, 210),
+                      3: assignn(21, 3) + PRINT(1)
+                      + IF(isset(210), set_flag(152))}),
+              [b"Listen"]),
 }
 
 # malformed sounds, each loaded by load.sound(0) in cycle 1
@@ -877,6 +895,10 @@ def main():
     for name, code in SOUND_GAMES.items():
         game(os.path.join(out, name), [logic(code + RETURN), logic(RETURN)],
              words_tok([]), [OPIC_BLANK], OBJ_VIEWS, [SND_SHORT, SND_LONG])
+    for name, (code, msgs) in SOUND_TEXT_GAMES.items():
+        game(os.path.join(out, name),
+             [logic(code + RETURN, msgs), logic(RETURN)], words_tok([]),
+             [OPIC_BLANK], OBJ_VIEWS, [SND_SHORT, SND_LONG])
     for name, snd in BAD_SOUNDS.items():
         game(os.path.join(out, name),
              [logic(load_sound(0) + RETURN)], words_tok([]), [], [], [snd])

@@ -14,7 +14,10 @@
 
 /* Allocates size bytes for what (for example "logic") and num (or -1
    for none), which name it if memory runs out. size must be at most
-   RES_MAX. */
+   RES_MAX. The block lies within one segment: its offset plus size is
+   at most 10000h (libc16's far heap, docs/spec/heap.md, "Compact and
+   large models"), so code that steps through it may move the offset
+   alone, as the sound handler does (src/int8.asm). */
 void *res_alloc(unsigned size, const char *what, int num);
 
 /* Frees p, which res_alloc gave for size bytes. NULL does nothing. */

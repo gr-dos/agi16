@@ -20,6 +20,10 @@ void logic_scan(unsigned num, const unsigned char *res, unsigned len);
    %g in a window's text) */
 const char *logic_message(unsigned lnum, unsigned num);
 
+/* The timer tick at which this cycle began (after its wait), for the
+   dump's SND section */
+unsigned long logic_cycle_tick(void);
+
 /* Print each command as it runs (/trace). */
 extern int logic_trace;
 
