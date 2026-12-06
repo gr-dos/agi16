@@ -356,6 +356,30 @@ call run 216 /fast /cycles:76 /keys:KW.TXT /capture:TWE.CAP /dump:TW.DMP twindow
 call run 217 /fast /cycles:9 /keys:KV.TXT /capture:TVE.CAP /dump:TV.DMP tvis
 call run 218 /nogfx /cycles:20 /keys:KQ2.TXT /dump:TQ2.DMP tquit2
 call run 219 /nogfx /cycles:3 /errout /keys:KU.TXT hello
+rem --- sound
+call run 221 /sndtest
+call run 222 /nogfx /cycles:40 /keys:KS1.TXT /dump:SS.DMP ssnd
+call run 223 /nogfx /cycles:40 /keys:KS2.TXT /dump:SR.DMP srep
+call run 224 /nogfx /cycles:40 /keys:KS2.TXT /dump:SR2.DMP srep2
+call run 225 /nogfx /cycles:30 /keys:KS3.TXT /dump:SST.DMP sstop
+call run 226 /nogfx /cycles:30 /keys:KS3.TXT /dump:SM.DMP sroom
+call run 227 /nogfx /cycles:7 /keys:KS4.TXT /dump:SF.DMP sf9
+call run 228 /nogfx /cycles:10 /dump:SQ.DMP squit
+call run 229 /cycles:10 /errout serr
+call run 230 /cycles:10 /errout /keys:KS5.TXT squit
+call run 231 /cycles:3 /dump:SC.DMP squit
+call run 232 /nogfx /cycles:3 /errout snl
+call run 233 /nogfx /cycles:2 /errout sbad1
+call run 234 /nogfx /cycles:2 /errout sbad2
+call run 235 /check /errout sbad3
+call run 236 /check /errout sbad4
+call run 239 /check ssnd
+call run 241 /nogfx /cycles:5 /keys:KS6.TXT /dump:TX.DMP stext
+call run 242 /nogfx /cycles:7 /keys:KS7.TXT /dump:SA.DMP ssnd
+rem --- a speaker on before agi16, which never plays a sound, stays on
+state /break:speaker
+call run 240 /nogfx /cycles:10 /dump:SO.DMP sown
+state /restore
 EOS
 # The text scripts: a capture of each window while it waits, then its
 # reply. KT's first reply ("a") is ignored, and the dump and capture
@@ -410,6 +434,15 @@ EOS
 printf '3 reply esc\n4 dump\n5 reply esc\n6 dump\n7 reply enter\n' > KQ2.TXT
 printf '1 reply enter\n2 reply enter\n' > KU.TXT
 printf '2 reply enter\n3 reply enter\n' > KL.TXT
+# The sound scripts. Each first dumps in cycle 1, before a sound starts:
+# creating the dump file can take tens of ticks, while notes go on.
+printf '1 dump\n5 dump\n12 dump\n19 dump\n' > KS1.TXT
+printf '1 dump\n3 dump\n4 dump\n' > KS2.TXT
+printf '1 dump\n3 dump\n4 dump\n5 dump\n30 dump\n' > KS3.TXT
+printf '1 dump\n2 dump\n4 dump\n5 dump\n6 dump\n' > KS4.TXT
+printf '3 key break\n' > KS5.TXT
+printf '1 dump\n3 dump\n4 dump\n' > KS6.TXT
+printf '6 dump\n' > KS7.TXT
 step=50
 for case in $malformed; do
     printf 'call run %d /check /errout bad\\%s\n' "$step" "$case" >> ega.bat
@@ -472,14 +505,22 @@ call run 143 /nogfx /cycles:40 /dump:MO.DMP oright
 call run 144 /cycles:25 /capture:MO1.CAP oleft
 rem --- a message referring to itself, on the 8086
 call run 220 /nogfx /cycles:4 /stats /keys:KL.TXT tloop
+rem --- sound on the 8086
+call run 237 /sndtest
+call run 238 /cycles:40 /dump:MS.DMP ssnd
+call run 243 /cycles:5 /keys:KS6.TXT /dump:MX.DMP stext
+call run 244 /nogfx /cycles:7 /keys:KS7.TXT /dump:MA.DMP ssnd
 EOS
 
 # dosbox MACHINE BATCH [-set SETTING]...
+# A batch that hangs is stopped after 300 seconds; DOSBox-X can ignore
+# the TERM signal, so KILL follows 10 seconds later (the steps not run
+# then fail as missing).
 dosbox() {
     machine=$1
     batch=$2
     shift 2
-    SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout 300 \
+    SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -k 10 300 \
         "$DOSBOX" -defaultconf -silent -nogui -nomenu \
         -set "cpu cycles=max" -set "dosbox machine=$machine" "$@" \
         -c "mount c \"$work\"" -c "c:" \
@@ -1094,10 +1135,10 @@ expect 127 < /dev/null
 fill_check 127 fturn F7.DMP
 
 # the state game after 3 cycles: exactly its variables and flags (f5,
-# set for the first cycle, is clear again)
+# set for the first cycle, is clear again; f9, sound on, is set at start)
 rc 126 0
 expect 126 < /dev/null
-if out=$(python3 -I "$top/scripts/check-dump" --state 3 2=1,7=128,50=77,254=3,255=255 0,7,8,15,16,200,255 "$work/ST.DMP" 2>&1); then
+if out=$(python3 -I "$top/scripts/check-dump" --state 3 2=1,7=128,50=77,254=3,255=255 0,7,8,9,15,16,200,255 "$work/ST.DMP" 2>&1); then
     ok
 else
     not_ok "step 126: $out"
@@ -1420,6 +1461,197 @@ rc 220 0
 t220=$(tr -d '\r' 2>/dev/null < O220.TXT | sed -n 's/^ticks: //p')
 if [ -n "$t220" ] && [ "$t220" -lt 120 ]; then ok; else not_ok "step 220: ${t220:-?} ticks, expected under 120"; fi
 note "self-referring messages on the 8086 at cycles=300: $t220 ticks for 4 cycles"
+# Sound (HARDWARE.md, "Sound"). The sounds: 0 is 60 ticks, 20 sounding
+# (divider 300), 20 silent by a divider of 0, 20 silent by full
+# attenuation; 1 is 3,000 ticks sounding. v10 is 1 (3 ticks a cycle).
+# snd.num and snd.note 65535: none; snd.speaker 3: sounding.
+#
+# 221: /sndtest's own voices: a speaker it has not used left alone, f9
+# clear, replacement with a completion left pending, stopping, a shared
+# flag and a note's length timed from its start, zero-length notes, the
+# speaker off while they are skipped, forgetting
+rc 221 0
+expect 221 <<'EOS'
+unused speaker kept on: 3
+f9 clear, flag at once: 1
+A ended, flag before the main loop sees it: 0
+B started, A's flag: 1
+B started, B's flag: 0
+B playing, B's flag: 0
+B playing, speaker: 3
+B stopped, B's flag: 1
+B stopped, speaker: 0
+stopped again, B's flag: 0
+shared flag, B started: 0
+shared flag, B playing: 0
+shared flag, B ended: 1
+B's 30 ticks, 30 or 31 from the start: 1
+ended, speaker: 0
+zero notes, flag: 1
+zero notes, 5 or 6 ticks: 1
+gap, ticks on: 3
+gap, ticks off: 2
+gap, ticks on again: 3
+gap, flag: 1
+forget another, flag: 0
+forget its own, flag: 1
+forget its own, speaker: 0
+EOS
+# 222: sound 0 from cycle 2: its first note sounds (cycle 5, about tick
+# 9), the second is silent by its divider (cycle 12, about 30), the third
+# by its attenuation (cycle 19, about 51); each dump is about 10 ticks
+# from a note's edge. The game runs on meanwhile, and f200 is first seen
+# about 61 ticks in, about cycle 23 (v200 records it; the game quits).
+rc 222 0
+expect 222 < /dev/null
+obj_expect 222 SS.DMP@1 f9=1 f200=0 snd.num=65535 snd.speaker=0
+obj_expect 222 SS.DMP@5 f200=0 snd.num=0 snd.note=0 snd.speaker=3
+obj_expect 222 SS.DMP@12 f200=0 snd.num=0 snd.note=1 snd.speaker=0
+obj_expect 222 SS.DMP@19 f200=0 snd.num=0 snd.note=2 snd.speaker=0
+obj_expect 222 SS.DMP@+ f200=1 snd.num=65535 snd.note=65535 snd.speaker=0
+obj_expect 222 SS.DMP@+ v200=19..27
+# 223: sound 1 (flag 201, from cycle 2) replaced in cycle 4 by sound 0
+# (flag 202): the stop sets f201 at once and silences the speaker; the
+# new sound's first note is read at the next tick, after the dump. f202
+# is set only when sound 0 ends, about 20 cycles on.
+rc 223 0
+expect 223 < /dev/null
+obj_expect 223 SR.DMP@3 f201=0 snd.num=1 snd.note=0 snd.speaker=3
+obj_expect 223 SR.DMP@4 f201=1 f202=0 snd.num=0
+obj_expect 223 SR.DMP@+ f202=1 snd.num=65535 snd.speaker=0
+obj_expect 223 SR.DMP@+ v202=21..29
+# 224: the same with one flag (203) for both: the stop's setting it is
+# undone by the new sound's reset, and it is set when sound 0 ends
+rc 224 0
+expect 224 < /dev/null
+obj_expect 224 SR2.DMP@3 f203=0 snd.num=1
+obj_expect 224 SR2.DMP@4 f203=0 snd.num=0
+obj_expect 224 SR2.DMP@+ f203=1 snd.num=65535 snd.speaker=0
+obj_expect 224 SR2.DMP@+ v203=21..29
+# 225: stop.sound in cycle 4 sets f204 and silences the speaker; reset in
+# cycle 5, it stays clear past sound 0's end (cycle 30): set once
+rc 225 0
+expect 225 < /dev/null
+obj_expect 225 SST.DMP@3 f204=0 snd.num=0 snd.speaker=3
+obj_expect 225 SST.DMP@4 f204=1 snd.num=65535 snd.speaker=0
+obj_expect 225 SST.DMP@5 f204=0
+obj_expect 225 SST.DMP@30:1 f204=0 snd.num=65535 snd.speaker=0
+# 226: new.room(1) in cycle 4 stops sound 0 before freeing it, setting
+# f205 once
+rc 226 0
+expect 226 < /dev/null
+obj_expect 226 SM.DMP@3 f205=0 snd.num=0 snd.speaker=3
+obj_expect 226 SM.DMP@4 v0=1 f205=1 snd.num=65535 snd.speaker=0
+obj_expect 226 SM.DMP@5 f205=0
+obj_expect 226 SM.DMP@30:1 f205=0 snd.num=65535 snd.speaker=0
+# 227: with f9 clear, sound sets f207 at once and plays nothing (cycle
+# 2); with f9 set, sound 0 plays (f208, cycle 3); f9 cleared in cycle 5
+# stops it at the start of cycle 6, setting f208
+rc 227 0
+expect 227 < /dev/null
+obj_expect 227 SF.DMP@2 f9=0 f207=1 snd.num=65535 snd.speaker=0
+obj_expect 227 SF.DMP@4 f9=1 f208=0 snd.num=0 snd.speaker=3
+obj_expect 227 SF.DMP@5 f9=0 f208=0 snd.num=0
+obj_expect 227 SF.DMP@6 f9=0 f208=1 snd.num=65535 snd.speaker=0
+# 228-231: exits while sound 1 plays leave the speaker off and the timer
+# restored (the state records): quit(1), which stops the sound first
+# (f206 set in the last dump); a data error; Ctrl-Break; /cycles, whose
+# last dump is taken still sounding
+rc 228 0
+expect 228 < /dev/null
+obj_expect 228 SQ.DMP@+ f206=1 snd.num=65535 snd.speaker=0
+rc 229 2
+expect 229 <<'EOS'
+agi16: logic 0, offset 0x01A7: draw.pic: picture 9 is not loaded
+EOS
+rc 230 4
+expect 230 <<'EOS'
+agi16: stopped by Ctrl-Break
+EOS
+rc 231 0
+expect 231 < /dev/null
+obj_expect 231 SC.DMP@3 f206=0 snd.num=1 snd.note=0 snd.speaker=3
+# 232-236: sound errors: one never loaded; malformed sounds, at run time
+# and under /check
+rc 232 2
+expect 232 <<'EOS'
+agi16: logic 0, offset 0x01CD: sound: sound 0 is not loaded
+EOS
+rc 233 2
+expect 233 <<'EOS'
+agi16: sound 0, offset 0x0000: the voice offsets are cut off
+EOS
+rc 234 2
+expect 234 <<'EOS'
+agi16: sound 0, offset 0x0002: voice offset into the header, voice 1
+EOS
+rc 235 2
+expect 235 <<'EOS'
+logic 0: 8 bytes
+agi16: sound 0, offset 0x0000: no FF FF at the end of voice 0
+EOS
+rc 236 2
+expect 236 <<'EOS'
+logic 0: 8 bytes
+agi16: sound 0, offset 0x000A: a note cut off in voice 0
+EOS
+# 239: /check lists the sounds
+rc 239 0
+expect 239 <<'EOS'
+logic 0: 1115 bytes
+logic 1: 6 bytes
+picture 0: 1 bytes
+view 0: 64 bytes
+view 1: 66 bytes
+view 2: 813 bytes
+sound 0: 27 bytes
+sound 1: 17 bytes
+objects: 1, animated: 16
+words: 0
+heap peak: 1339 bytes
+EOS
+# 237-238: on the 8086 at cycles=300, /sndtest, and sound 0 with video
+rc 237 0
+tr -d '\r' 2>/dev/null < O221.TXT > want237.txt
+expect 237 < want237.txt
+rc 238 0
+expect 238 < /dev/null
+obj_expect 238 MS.DMP@+ f200=1 snd.num=65535 snd.speaker=0
+obj_expect 238 MS.DMP@+ v200=15..35
+# 241 and 243 (the 8086): sound 0 plays on through a 90-tick window in
+# cycle 3. As the window opens (its cycle's dump), the first note sounds;
+# the sound ends inside the window, but f210 is still clear when the
+# window closes (f152 records it, in the same cycle); the main loop sets
+# it at the start of cycle 4, with the speaker off.
+# (the loop's names are its own: obj_expect sets s and d)
+for tx_step in 241 243; do
+    tx_dump=TX.DMP
+    [ $tx_step = 243 ] && tx_dump=MX.DMP
+    rc $tx_step 0
+    expect $tx_step < /dev/null
+    obj_expect $tx_step $tx_dump@3 f210=0 snd.num=0 snd.note=0 snd.speaker=3
+    obj_expect $tx_step $tx_dump@4 f210=1 f152=0 snd.num=65535 snd.speaker=0
+done
+# 242 and 244 (the 8086): the first dump, mid-note (cycle 6, about tick
+# 12 of sound 0), creates the file, which can take tens of ticks (on the
+# 8086, writing the record takes longer still); the sound is sampled
+# before that: the first note, sounding, in the cycle's first ticks (at
+# most 1 on the fast machine, 4 on the 8086, whose cycle takes longer)
+for sa_step in 242 244; do
+    sa_dump=SA.DMP
+    sa_age=0..1
+    [ $sa_step = 244 ] && sa_dump=MA.DMP && sa_age=0..4
+    rc $sa_step 0
+    expect $sa_step < /dev/null
+    obj_expect $sa_step $sa_dump@6 snd.num=0 snd.note=0 snd.speaker=3 snd.age=$sa_age
+done
+# 240: the speaker on before agi16 (state /break:speaker), which stops
+# a sound, plays one with f9 clear, changes room and quits without ever
+# playing one: the state records before and after match, speaker on
+rc 240 0
+expect 240 < /dev/null
+check "step 240: the speaker on before" grep -q '^speaker: 3' S240A.TXT
+obj_expect 240 SO.DMP@+ f209=1 snd.num=65535 snd.speaker=3
 # 219: a reply that no window took (hello waits only in cycle 2)
 rc 219 1
 expect 219 <<'EOS'

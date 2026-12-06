@@ -132,6 +132,8 @@ def read_dump(path):
       PATH@N     the record of cycle N, which must be the only one
       PATH@N:K   the Kth record of cycle N, from 1
       PATH@N+    the last record (the end of the run), of cycle N
+      PATH@+     the last record, whatever its cycle (a run that ends
+                 at a cycle the game decides)
     """
     want = None
     if "@" in path:
@@ -142,9 +144,11 @@ def read_dump(path):
             raise MapError("%s: %d records: name one with @CYCLE"
                            % (path, len(records)))
         return records[0]
+    if want == "+":
+        return records[-1]
     m = re.fullmatch(r"(\d+)(?::([1-9]\d*)|(\+))?", want)
     if m is None:
-        raise MapError("%s: bad record selector @%s (@N, @N:K or @N+)"
+        raise MapError("%s: bad record selector @%s (@N, @N:K, @N+ or @+)"
                        % (path, want))
     n, k, last = int(m.group(1)), m.group(2), m.group(3)
     match = [r for r in records if r[0] == n]
@@ -195,6 +199,23 @@ def dump_objects(path):
         o["y"] = int.from_bytes(r[6:8], "little", signed=True)
         objs.append(o)
     return objs
+
+
+def dump_sound(path):
+    """A dump's SND section: {"num", "note", "speaker", "age"} (num and
+    note 0xFFFF for none; age, the ticks between the cycle's start and
+    the sample), or None if it has none."""
+    cycle, s = read_dump(path)
+    data = s.get("SND ")
+    if data is None:
+        return None
+    if len(data) != 8:
+        raise MapError("%s: section 'SND ' has %d bytes, not 8"
+                       % (path, len(data)))
+    return {"num": int.from_bytes(data[0:2], "little"),
+            "note": int.from_bytes(data[2:4], "little"),
+            "speaker": data[4],
+            "age": int.from_bytes(data[6:8], "little")}
 
 
 def dump_state(path):

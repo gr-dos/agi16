@@ -25,6 +25,7 @@
 #define F_EGO_WATER  0          /* ego is wholly on water */
 #define F_EGO_HIDDEN 1          /* none of ego's cel was drawn */
 #define F_EGO_SIGNAL 3          /* ego is on a signal line */
+#define F_SOUND      9          /* sound is on: set at start (NAGI) */
 #define F_NEW_ROOM   5          /* set by new.room, for one cycle */
 #define F_PRINT_MODE 15         /* the next window stays open, unwaited */
 

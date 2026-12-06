@@ -81,8 +81,8 @@ for bad in duplicate missing short long cut magic version; do
     fi
 done
 # several records: one must be named, and found once (or, with +, as
-# the last)
-for name in three@3 twice@3+ twice@3:1 twice@3:2 twicefirst@3:1; do
+# the last; @+ is the last whatever its cycle, here 5 for three)
+for name in three@3 twice@3+ twice@3:1 twice@3:2 twicefirst@3:1 twice@+; do
     if check "$name"; then
         pass=$((pass + 1))
     else
@@ -91,7 +91,7 @@ for name in three@3 twice@3+ twice@3:1 twice@3:2 twicefirst@3:1; do
     fi
 done
 for name in three three@5 three@4 twice twice@3 tail tail@3 twicefirst@3+ \
-            three@x good@3+x twicefirst@3:2 twicefirst@3:3 three@3:0 \
+            three@x good@3+x twicefirst@3:2 twicefirst@3:3 three@3:0 three@+ three@++ \
             three@3:x three@3:1+ three@3: three@-1 three@ three@0x3 \
             three@3:01; do
     if check "$name"; then

@@ -12,9 +12,13 @@
  *   "FLAG"  32 bytes: f0-f255, f(n) in bit n mod 8 of byte n / 8
  *   "OBJS"  16 bytes for each animated object, from object 0 (obj.h,
  *           obj_record)
+ *   "SND "  8 bytes: the sound playing (16 bits; FFFF none), the index of
+ *           its note playing (16 bits; FFFF none, or before the first),
+ *           port 61h's speaker bits (8 bits; 3 sounding), a zero byte,
+ *           and the ticks since the cycle began (16 bits, at most
+ *           FFFF), all sampled when the dump begins
  *
- * The sound section comes with that module. A reader skips sections it
- * does not know, by their lengths. A dump file holds one record for each
+ * A reader skips sections it does not know, by their lengths. A dump file holds one record for each
  * dump: each key script dump line, then the end of the run.
  *
  * The key script (/keys:FILE): one action a line, "CYCLE ACTION", in
@@ -43,11 +47,14 @@
 #include "agi16.h"
 #include "debug.h"
 #include "heap.h"
+#include "logic.h"
 #include "number.h"
 #include "dosio.h"
 #include "gfx.h"
 #include "obj.h"
+#include "snd.h"
 #include "state.h"
+#include "timer.h"
 
 const char *debug_dump_path;
 const char *debug_keys_path;
@@ -93,10 +100,24 @@ static void plane(int h, int high, const char *path)
 
 void debug_dump(const char *path, unsigned long cycle)
 {
-    unsigned char b[14], bits[FLAGS / 8];
+    unsigned char b[14], bits[FLAGS / 8], snd[8];
     unsigned i;
     int h;
 
+    /* The sound plays on while the file is created and written, so it
+       is sampled first, at the moment the rest of the record describes,
+       with the ticks since the cycle began (saturating) to show it */
+    {
+        unsigned num, note, speaker;
+        unsigned long age = timer_ticks() - logic_cycle_tick();
+
+        snd_state(&num, &note, &speaker);
+        put16(snd, num);
+        put16(snd + 2, note);
+        snd[4] = (unsigned char)speaker;
+        snd[5] = 0;
+        put16(snd + 6, age > 0xFFFFu ? 0xFFFFu : (unsigned)age);
+    }
     if (dump_h < 0)
         dump_h = dosio_create(path);
     h = dump_h;
@@ -124,6 +145,8 @@ void debug_dump(const char *path, unsigned long cycle)
         obj_record(i, r);
         dosio_write(h, r, OBJ_RECORD, path);
     }
+    section(h, "SND ", sizeof snd, path);
+    dosio_write(h, snd, sizeof snd, path);
 }
 
 void debug_dump_close(void)

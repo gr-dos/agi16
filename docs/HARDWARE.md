@@ -93,7 +93,18 @@ PC speaker sound is **required in milestone 1**.
     sets the stopped sound's flag.
   - `new.room` stops the sound in the same way.
   - If sound is disabled (flag 9 clear, per the AGI Specs), `sound(n, f)`
-    sets `f` at once and plays nothing.
+    sets `f` at once and plays nothing. agi16 sets flag 9 at start, as
+    NAGI does. Clearing it while a sound plays stops the sound at the
+    start of the next cycle, setting its flag (NAGI ends the voice at
+    its next tick).
+  - `quit` stops the sound first, setting its flag, even when the
+    player then chooses to play on (NAGI).
+  - A note of duration 0 is skipped (NAGI). The handler skips at most
+    16 in one tick and goes on at the next, so a voice of thousands of
+    them cannot hold the interrupt for long; the speaker is off while
+    it does, since the note before has ended.
+  - The PC speaker cannot change its volume: an attenuation below 15
+    plays at full volume.
 - **Concurrency.** Sound plays during gameplay. The interrupt handler
   steps through notes on its own, so the game keeps running while a
   sound plays. Ownership and synchronisation are below.
@@ -105,7 +116,14 @@ PC speaker sound is **required in milestone 1**.
   and agi16 will match it.
 - **Exit.** Every orderly exit path stops playback (below), which turns
   the speaker off (port 61h bits 0-1 cleared), before the timer and the
-  heap are touched.
+  heap are touched. `MC_SPEAKER`, set when a sound first starts, makes
+  `machine_restore()` do it. Until then agi16 does not touch port 61h:
+  `stop.sound`, `new.room`, `quit` and `sound` with `f9` clear leave a
+  speaker another program left on as it was (step 240). Once agi16 has
+  played a sound, stopping and the exit turn the speaker off, rather
+  than restoring a tone found at start. PIT channel 2 is left with the last note's
+  divisor: the BIOS sets it again for each beep, and `state` does not
+  record it.
 
 ### Playback ownership and synchronisation
 
@@ -153,16 +171,22 @@ memory, and that a completion is never credited to the wrong sound.
   flag.
 - **Freeing.** A sound resource is freed only after detaching. `res_free`
   of a sound resource calls `snd_stop()` first if that resource is
-  playing. `new.room` calls `snd_stop()` before it frees the room's
+  playing. The handler moves only the pointer's offset: a resource lies
+  in one segment, since libc16's far heap never lets a block cross one
+  (its `docs/spec/heap.md`; `src/heap.h`), and `snd_start` checks it. `new.room` calls `snd_stop()` before it frees the room's
   resources. `machine_restore()` calls `snd_stop()` before it restores
   INT 8 and the PIT, and before anything is freed. The heap never moves
   a block, so the far pointer stays valid for as long as it is attached.
-- **Tests** (the `sound` fixture family, each also checking the state
-  harness and the speaker bits):
+- **Tests** (the `sound` fixture family, steps 221-239, each also
+  checking the state harness and the speaker bits; the dump's `SND `
+  section gives the sound, its note and the speaker bits at each dump):
   - *replacement*: start sound A, then sound B before A ends. A's flag is
     set by the stop, B's flag only when B ends, and a completion left
     pending from A never sets B's flag (also with A and B sharing a
-    flag);
+    flag). A game cannot leave a completion pending on purpose, since
+    the main loop consumes it at the start of each cycle, so
+    `/sndtest` does that with voices of its own: it waits until A has
+    ended in the handler, then starts B;
   - *stop*: `stop.sound` during playback sets the flag once, and the
     speaker is off;
   - *room transition*: `new.room` during playback stops it, sets the
@@ -170,12 +194,13 @@ memory, and that a completion is never credited to the wrong sound.
   - *exit during playback*: quitting, a data error and Ctrl-Break while
     a sound plays all leave the speaker off, the timer and vectors
     restored, and the exit status as expected.
-- **Fixture.** Questive cannot generate sound yet, so milestone 1 has a
-  hand-written fixture (`tests/fixtures/sound/`, built by a host script
-  that will be added under `scripts/`). It is a logic that loads a short
-  sound with known notes, starts it, moves a counter while it plays to
-  show the game keeps running, and quits once the completion flag is
-  set. It is original work and MIT licensed.
+- **Fixture.** Questive cannot generate sound yet, so milestone 1 has
+  hand-written fixtures, the sound games of `scripts/make-fixtures`
+  (built at test time, not committed). `ssnd` loads a short sound with
+  known notes, starts it, records the cycle in which the completion flag
+  is first seen (milestone 1 has no `increment`, so the cycle stands for
+  a counter: the game keeps running while the sound plays), and quits
+  then. They are original work and MIT licensed.
 - Tandy 3-voice sound is later.
 
 ## Timer interrupt contract

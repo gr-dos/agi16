@@ -25,6 +25,7 @@ extern unsigned machine_changed;
 #define MC_INT8   0x0001        /* the INT 8 vector (timer.c) */
 #define MC_PIT    0x0002        /* PIT channel 0's rate (timer.c) */
 #define MC_VIDEO  0x0004        /* the video mode (gfx_ega.c) */
+#define MC_SPEAKER 0x0008       /* the speaker may sound (snd.c) */
 
 /* Registers machine_restore() with atexit, once. Every module calls it
    before it first changes the machine, so that the safeguard is there

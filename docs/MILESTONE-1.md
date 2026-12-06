@@ -156,10 +156,10 @@ ARCHITECTURE.md, "Test design".
       accounting. The checks of views and sounds, and the bytecode
       scan, come with their modules. `/check`, and the first malformed
       fixtures (`scripts/make-malformed`).
-- [ ] `logic`: the load-time bytecode scan; the dispatcher; the M1
-      commands, tests and control codes; the call depth limit. *Done
-      except the commands that belong to other modules (sound), which are `[pending]` until those
-      modules exist. `/nogfx`, `/cycles` and `/trace` run it.*
+- [x] `logic`: the load-time bytecode scan; the dispatcher; the M1
+      commands, tests and control codes; the call depth limit. *The
+      sound commands came last, with `snd`. `/nogfx`, `/cycles` and
+      `/trace` run it.*
 - [x] `timer`: the INT 8 handler (60 Hz, BIOS chaining, EOI ownership),
       and the main loop with `v10`. The main loop's other steps (sound,
       input, motion, redrawing) come with their modules.
@@ -189,12 +189,15 @@ ARCHITECTURE.md, "Test design".
       `ego` walk is driven by a key script (step 180), and real keys by
       DOSBox-X's `AUTOTYPE` (step 185). The input line comes with
       `text`.*
-- [ ] `snd`: PC speaker playback; `snd_lock` with saved FLAGS;
+- [x] `snd`: PC speaker playback; `snd_lock` with saved FLAGS;
       publishing, detaching and instance-tagged completion; stopping
       before freeing; the replacement, stop, room transition and exit
-      tests.
-- [ ] Hand-written fixtures and their scripts: `sound`, `pri`, `control`,
-      malformed.
+      tests. *Steps 221-239: the sound games in `scripts/make-fixtures`
+      (the `sound` fixture family) and `/sndtest`, whose own voices
+      cover a completion left pending at a replacement, which a game
+      cannot make happen on purpose.*
+- [ ] Hand-written fixtures and their scripts: `sound` (done, with
+      `snd`), `pri`, `control`, malformed.
 - [ ] Oracles: approved expected planes and captures, with the oracle
       recorded; local 2.936 and ScummVM comparisons, including note
       timing and the sound flag.
