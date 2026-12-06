@@ -36,8 +36,7 @@ extern int logic_stats;
  * starting v10 twentieths of a second after the last (back to back with
  * /fast). Stops with status 0 after max_cycles cycles (0: no limit) or
  * at quit, blitting the last frame and writing the capture (/capture).
- * The commands of modules not written yet (sound) are
- * traced and otherwise skipped.
+ * Sets f9 (sound on) at start, as NAGI does.
  */
 void logic_run(unsigned long max_cycles, int video);
 

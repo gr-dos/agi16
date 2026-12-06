@@ -12,9 +12,12 @@
  *   "FLAG"  32 bytes: f0-f255, f(n) in bit n mod 8 of byte n / 8
  *   "OBJS"  16 bytes for each animated object, from object 0 (obj.h,
  *           obj_record)
+ *   "SND "  6 bytes: the sound playing (16 bits; FFFF none), the index of
+ *           its note playing (16 bits; FFFF none, or before the first),
+ *           port 61h's speaker bits (8 bits; 3 sounding), and a zero
+ *           byte
  *
- * The sound section comes with that module. A reader skips sections it
- * does not know, by their lengths. A dump file holds one record for each
+ * A reader skips sections it does not know, by their lengths. A dump file holds one record for each
  * dump: each key script dump line, then the end of the run.
  *
  * The key script (/keys:FILE): one action a line, "CYCLE ACTION", in
@@ -47,6 +50,7 @@
 #include "dosio.h"
 #include "gfx.h"
 #include "obj.h"
+#include "snd.h"
 #include "state.h"
 
 const char *debug_dump_path;
@@ -123,6 +127,17 @@ void debug_dump(const char *path, unsigned long cycle)
 
         obj_record(i, r);
         dosio_write(h, r, OBJ_RECORD, path);
+    }
+    {
+        unsigned num, note, speaker;
+
+        snd_state(&num, &note, &speaker);
+        put16(b, num);
+        put16(b + 2, note);
+        b[4] = (unsigned char)speaker;
+        b[5] = 0;
+        section(h, "SND ", 6, path);
+        dosio_write(h, b, 6, path);
     }
 }
 

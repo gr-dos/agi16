@@ -268,12 +268,13 @@ agi16 has test-only switches that produce explicit, documented outputs.
 | `/capture:FILE` | the framebuffer capture file. Written at each `capture` line that names no file of its own, and at the end of the run (`quit` or `/cycles`), after the last blit and before the mode is restored |
 | `/fast` | ignore `v10` and run cycles back to back; the sound and timer still run |
 | `/stats` | at the end of a run, after the machine is restored, print the cycles run, the timer ticks and the BIOS ticks that passed (counted from after the start-up: the timer, and the mode set; each end of the interval is one interrupts-off snapshot of both clocks), so the tests can check the 60 Hz rate and the BIOS chaining; then the most picture fill spans pending at once, and the heap in use at the end |
-| `/nogfx` | run without setting a video mode (core-only tests). Without it, agi16 needs an EGA and runs the same loop in mode 0Dh. So far that is the logic interpreter, the timer and the display: logic 0 once per cycle, each cycle `v10` twentieths of a second after the last. Pictures and objects are drawn into the packed buffer either way (`/dump` shows them), and shown only with video. Until their modules are written, the milestone 1 commands for sound are traced as `[pending]` and otherwise skipped, with or without video. A text window is laid out but not drawn, and still waits for its key |
+| `/nogfx` | run without setting a video mode (core-only tests). Without it, agi16 needs an EGA and runs the same loop in mode 0Dh. So far that is the logic interpreter, the timer and the display: logic 0 once per cycle, each cycle `v10` twentieths of a second after the last. Pictures and objects are drawn into the packed buffer either way (`/dump` shows them), and shown only with video. Sound plays either way. A text window is laid out but not drawn, and still waits for its key |
 | `/trace` | print each logic command as it runs (below) |
 | `/check` | load every resource in the directory files, with all the load-time checks, list each with its length, then the `OBJECT` and `WORDS.TOK` counts and the peak heap use, and exit. It sets no video mode, so it needs no EGA |
 | `/errout` | write diagnostics to standard output instead of standard error, because the DOS test batches cannot redirect standard error |
 | `/int24test[:HH]` | install the timer, call the INT 24h handler as DOS would with the flags `HH` (hex, default 38), and report what it returned and recorded and whether the timer is still installed (HARDWARE.md, "Critical errors") |
 | `/timertest` | install the timer twice and remove it twice, reporting the vector and the recorded bits at each step (HARDWARE.md, "Timer interrupt contract") |
+| `/sndtest` | play voices of its own and report the flags and the speaker at each step: `f9` clear, a replacement with a completion left pending, stopping, a shared flag, zero-length notes, and stopping a sound before its resource is freed (HARDWARE.md, "Playback ownership and synchronisation") |
 | `/fault:read:N` | make the Nth DOS read behave as after an ignored critical error: reported success, garbage data, and the error record set |
 | `/gfxtest:P` | needs an EGA: draw three test screens through the packed buffer, the dirty rectangles and the text routine, write their captures to `P1.CAP`-`P3.CAP` and the ROM font to `P.FNT` (P is at most 6 characters), restore the mode and exit. `scripts/check-captures` checks them (below) |
 | `/fault:write:N` | make the Nth DOS write behave as after an ignored critical error: reported success, and the error record set |
@@ -302,7 +303,7 @@ square brackets and are not run:
 
     2 1:0000 if (isset(f5)) -> true
     1 0:006A if ((isset(f5) || [has(i0)]) && equaln(v0,0)) -> true
-    2 1:0006 print(m1) "Hello, World!" [pending]
+    2 1:0006 print(m1) "Hello, World!"
     1 0:000D goto 0013
 
 ### The key script
@@ -360,7 +361,11 @@ n in bit n mod 8 of byte n / 8), then `OBJS`, 16 bytes for each animated
 object from object 0: number, view, loop, cel, x and y (16 bits,
 signed), priority, direction, motion (0, normal), step size, step time,
 cycle time, flags (bit 0 animated, 1 drawn, 2 updating, 3 cycling), and
-a zero byte. The sound section comes with that module; a reader skips
+a zero byte. Then `SND `, 6 bytes: the sound playing (16 bits, FFFF
+for none), the index of its note playing (16 bits, FFFF for none or
+before the first note), port 61h's speaker bits (3 while sounding), and
+a zero byte; the note and the speaker are read at the moment of the
+dump, so they depend on time, not only on the cycle. A reader skips
 sections it does not know. A dump file holds one record for each dump,
 one after another: each `dump` line of the key script, then the end of
 the run.

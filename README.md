@@ -10,9 +10,9 @@ part of the kernel repository.
 **Status:** milestone 1, in progress
 ([docs/MILESTONE-1.md](docs/MILESTONE-1.md)). The build, the test suite,
 adapter detection, loading and checking a game's files
-(`agi16 /check DIR`), and the logic interpreter without video
-(`agi16 /nogfx /trace DIR`) work. Graphics, objects, text, input and
-sound are not written yet.
+(`agi16 /check DIR`), the logic interpreter (`agi16 /nogfx /trace DIR`
+without video), EGA graphics, objects, message windows, keyboard input
+and PC speaker sound work, for the milestone 1 command set.
 
 agi16 is an independent implementation. NAGI is consulted as a technical
 reference, not ported. Sarien and ScummVM (GPL) are not used as sources.

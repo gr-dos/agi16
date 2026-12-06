@@ -8,6 +8,7 @@
 
 #include "agi16.h"
 #include "gfx.h"
+#include "snd.h"
 #include "timer.h"
 
 unsigned machine_changed;
@@ -17,9 +18,10 @@ static FILE *errfp;
 
 void machine_restore(void)
 {
-    /* In the reverse order of installation (docs/HARDWARE.md): the video
-       mode, then the timer; the speaker, when the sound module arrives,
-       goes first. */
+    /* In the reverse order of installation (docs/HARDWARE.md): the
+       speaker first, with the playback detached so the handler stops
+       stepping it, then the video mode, then the timer. */
+    snd_restore();
     gfx_restore();
     timer_restore();
     machine_changed = 0;

@@ -21,6 +21,7 @@
 #include "heap.h"
 #include "logic.h"
 #include "number.h"
+#include "snd.h"
 #include "timer.h"
 #include "gfx.h"
 #include "pic.h"
@@ -71,6 +72,7 @@ static void usage(FILE *fp)
         "  /int24test[:HH]  test the critical-error handler with the INT 24h\n"
         "                 flags HH (hex; default 38), and exit\n"
         "  /timertest     test installing and restoring the timer, and exit\n"
+        "  /sndtest       test sound playback's flags and the speaker, and exit\n"
         "  /gfxtest:P     draw the test screens, capture them to P1.CAP-P3.CAP\n"
         "                 and the font to P.FNT, and exit\n"
         "  /fault:read:N  make the Nth file read meet a critical error\n"
@@ -142,6 +144,8 @@ static void check_all(void)
                 pic_scan(num, p, len);
             else if (kind == RES_VIEW)
                 view_scan(num, p, len);
+            else if (kind == RES_SOUND)
+                snd_scan(num, p, len);
             fputs(res_kind_name(kind), stdout);
             fputs(" ", stdout);
             put_uint(num, stdout);
@@ -179,7 +183,7 @@ static int fault_count(const char *a, unsigned prefix, unsigned *n)
 int main(int argc, char **argv)
 {
     const char *dir = NULL;
-    int check = 0, int24test = -1, timertest = 0, nogfx = 0;
+    int check = 0, int24test = -1, timertest = 0, sndtest = 0, nogfx = 0;
     const char *gfxtest = NULL;
     unsigned long cycles = 0;
     int i;
@@ -236,6 +240,8 @@ int main(int argc, char **argv)
             gfxtest = a + 9;
         } else if (stricmp(a, "/timertest") == 0) {
             timertest = 1;
+        } else if (stricmp(a, "/sndtest") == 0) {
+            sndtest = 1;
         } else if (stricmp(a, "/fault:atexit") == 0) {
             machine_fault_atexit = 1;
         } else if (strnicmp(a, "/fault:read:", 12) == 0) {
@@ -276,6 +282,8 @@ int main(int argc, char **argv)
     }
     if (timertest)
         timer_test();
+    if (sndtest)
+        snd_test();
     signal(SIGINT, on_break);
 
     /* /check and /nogfx set no video mode, so they need no EGA. */

@@ -35,7 +35,7 @@ decoded, and `make check` catches any disagreement.
 | Logic | 16-bit bytecode length, bytecode, then the message section; messages XOR-encrypted with "Avis Durgan" | M1 |
 | Picture | vector commands `F0`-`FA`, ending with `FF` (colours, pens, lines, fill, plot) | M1 (everything Questive validates: `F0`-`FA` with every pen) |
 | View | loops → cels; each cel is run-length rows, has a transparent colour, and may be mirrored | M1 (including mirrored cels, drawn through a row buffer; the view is never modified) |
-| Sound | 4 little-endian voice offsets, then each voice's 5-byte notes (16-bit duration in 1/60 s ticks, 10-bit frequency divider, attenuation), ending with `FF FF`. The PC speaker plays the first voice only. | M1 (hand-written fixture; Questive cannot generate sound yet) |
+| Sound | 4 little-endian voice offsets, then each voice's 5-byte notes (16-bit duration in 1/60 s ticks, 10-bit frequency divider, attenuation), ending with `FF FF`. The PC speaker plays the first voice only. | M1: done (hand-written fixtures in `scripts/make-fixtures`; Questive cannot generate sound yet) |
 | `WORDS.TOK` | 26 letter offsets, then prefix-compressed words, each with a 16-bit group number | M1: load it (Questive's is empty); `said` later |
 | `OBJECT` | encrypted; animated object count, item names, starting rooms | M1 |
 | Save files | interpreter state | later |
@@ -135,7 +135,7 @@ argument (0 only in 2.089), and `print.at` / `print.at.v` take 4
 | 15 | 0F | `set.v` | `v` |  |
 | 16 | 10 | `reset.v` | `v` |  |
 | 17 | 11 | `toggle.v` | `v` |  |
-| 18 | 12 | `new.room` | `n` | M1: rooms and resources done; objects and sound with their modules |
+| 18 | 12 | `new.room` | `n` | M1: done |
 | 19 | 13 | `new.room.v` | `v` |  |
 | 20 | 14 | `load.logics` | `n` |  |
 | 21 | 15 | `load.logics.v` | `v` |  |
@@ -215,9 +215,9 @@ argument (0 only in 2.089), and `print.at` / `print.at.v` take 4
 | 95 | 5F | `put` | `iv` |  |
 | 96 | 60 | `put.v` | `vv` |  |
 | 97 | 61 | `get.room.v` | `vv` |  |
-| 98 | 62 | `load.sound` | `n` | M1 (sound) |
-| 99 | 63 | `sound` | `nf` | M1 (sound) |
-| 100 | 64 | `stop.sound` | — | M1 (sound) |
+| 98 | 62 | `load.sound` | `n` | M1: done |
+| 99 | 63 | `sound` | `nf` | M1: done |
+| 100 | 64 | `stop.sound` | — | M1: done |
 | 101 | 65 | `print` | `m` | M1: done |
 | 102 | 66 | `print.v` | `v` |  |
 | 103 | 67 | `display` | `nnm` |  |

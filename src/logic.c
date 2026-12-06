@@ -20,6 +20,7 @@
 #include "heap.h"
 #include "logic.h"
 #include "res.h"
+#include "snd.h"
 #include "state.h"
 #include "timer.h"
 #include "gfx.h"
@@ -41,6 +42,9 @@
 #define A_SET        12
 #define A_RESET      13
 #define A_NEW_ROOM   18
+#define A_LOAD_SOUND 98
+#define A_SOUND      99
+#define A_STOP_SOUND 100
 #define A_CALL       22
 #define A_CALL_V     23
 #define A_LOAD_PIC   24
@@ -76,22 +80,9 @@ struct loaded {
     unsigned char *p;
     unsigned len;
 };
-static struct loaded logics[256], pictures[256], views[256];
+static struct loaded logics[256], pictures[256], views[256], sounds[256];
 
 static unsigned long cycle;
-
-/* Milestone 1 commands of modules not written yet: traced, and otherwise
-   skipped (docs/COVERAGE.md). */
-static int pending(unsigned char op)
-{
-    switch (op) {
-    case 98:    /* load.sound */
-    case 99:    /* sound */
-    case 100:   /* stop.sound */
-        return 1;
-    }
-    return 0;
-}
 
 static unsigned word(const unsigned char *p)
 {
@@ -257,11 +248,15 @@ static void load(struct loaded *t, int kind, unsigned num)
             pic_scan(num, t[num].p, t[num].len);
         else if (kind == RES_VIEW)
             view_scan(num, t[num].p, t[num].len);
+        else if (kind == RES_SOUND)
+            snd_scan(num, t[num].p, t[num].len);
     }
 }
 
 static void discard(struct loaded *t, unsigned num)
 {
+    if (t == sounds && t[num].p != NULL)
+        snd_forget(num);                /* detached before it is freed */
     res_free(t[num].p, t[num].len);
     t[num].p = NULL;
 }
@@ -565,13 +560,16 @@ static int condition(unsigned lnum, const unsigned char *code, unsigned *pc)
 
 /* new.room (the AGI Specs): the room's resources are discarded, except
    logic 0; v1 becomes the old room and v0 the new; f5 is set for the
-   next cycle; the objects are reset (obj_new_room); the new room's logic
-   is loaded. What new.room does to sound and input comes with those
-   modules. */
+   next cycle; the objects are reset (obj_new_room); the sound is stopped,
+   setting its flag, before its resource is freed (NAGI); the controllers
+   are cleared; the new room's logic is loaded. */
 static void new_room(unsigned room)
 {
     unsigned i;
 
+    snd_stop();
+    for (i = 0; i < 256; i++)
+        discard(sounds, i);
     for (i = 1; i < 256; i++)
         discard(logics, i);
     for (i = 0; i < 256; i++) {
@@ -673,8 +671,6 @@ static int run(unsigned num, unsigned depth)
             trace_where(num, off);
             trace_cmd(c, a);
             trace_messages(num, off, c, a);
-            if (pending(op))
-                out_str(" [pending]");
             out_str("\n");
         }
         switch (op) {
@@ -780,14 +776,31 @@ static int run(unsigned num, unsigned depth)
         case A_PRINT:
             text_print(message(num, off, a[0]), num);
             break;
+        case A_LOAD_SOUND:
+            load(sounds, RES_SOUND, a[0]);
+            break;
+        case A_SOUND:
+            if (sounds[a[0]].p == NULL) {
+                logic_error(num, off);
+                err_str("sound: sound ");
+                err_uint(a[0]);
+                err_str(" is not loaded");
+                err_end(EXIT_DATA);
+            }
+            snd_start(a[0], sounds[a[0]].p, a[1]);
+            break;
+        case A_STOP_SOUND:
+            snd_stop();
+            break;
         case A_QUIT:
-            /* quit(1) at once; quit(0) asks first (NAGI) */
+            /* the sound stops first, setting its flag, even if play goes
+               on; quit(1) at once; quit(0) asks first (NAGI) */
+            snd_stop();
             if (a[0] == 1 || text_quit_prompt())
                 finish();
             break;
         default:
-            if (!pending(op))
-                not_implemented(num, off, "action command ", c->name);
+            not_implemented(num, off, "action command ", c->name);
             break;
         }
     }
@@ -804,6 +817,7 @@ void logic_run(unsigned long max_cycles, int video)
         debug_keys_load(video);
     load(logics, RES_LOGIC, 0);
     flags[F_NEW_ROOM] = 1;
+    flags[F_SOUND] = 1;                 /* sound on (NAGI) */
     gfx_alloc();
     obj_init();
     timer_install();
@@ -818,14 +832,16 @@ void logic_run(unsigned long max_cycles, int video)
         /* The main loop, steps 1-3 (ARCHITECTURE.md): the controllers
            and v19 cleared; wait until v10 twentieths of a second have
            passed since the last cycle began, polling the keyboard, as
-           NAGI does, so that keys are taken as soon as they come; then
-           poll once more. */
+           NAGI does, so that keys are taken as soon as they come; a
+           sound that ended sets its flag; then the keyboard is polled
+           once more. */
         input_cycle_start();
         debug_cycle_begin(cycle);
         if (!logic_fast)
             while (timer_ticks() - last <
                    (unsigned long)vars[V_DELAY] * TICKS_PER_DELAY)
                 input_poll();
+        snd_poll();
         input_poll();
         last = timer_ticks();
         /* Steps 4-7: ego's direction, logic 0, the objects, the
