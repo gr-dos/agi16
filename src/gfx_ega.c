@@ -27,7 +27,12 @@
 #define PLANE_BYTES 8000
 #define LINE_BYTES  40
 
-#define VMEM(off) ((unsigned char __far *)MK_FP(0xA000, (off)))
+/* Video memory, volatile: a read may be needed only for its effect on
+   the EGA's latches (gfx_box), so none may be left out or reordered */
+#define VMEM(off) ((volatile unsigned char __far *)MK_FP(0xA000, (off)))
+/* plain, for the blit and the capture, which only write each byte once,
+   or only read it, with no latch effect wanted */
+#define VMEM_W(off) ((unsigned char __far *)MK_FP(0xA000, (off)))
 
 unsigned char __far *gfx_buf;
 const char *gfx_capture_path;
@@ -52,6 +57,23 @@ static struct rect {
 } rects[GFX_RECTS];
 static unsigned nrects;
 static int all_dirty;
+
+/* The open text window, x0 and x1 multiples of 4; none if x0 == x1 */
+static struct rect window;
+
+/* Clips inclusive corners to the game area; 0 if nothing is left */
+static int clip(int *l, int *t, int *r, int *b)
+{
+    if (*l < 0)
+        *l = 0;
+    if (*t < 0)
+        *t = 0;
+    if (*r > GFX_W - 1)
+        *r = GFX_W - 1;
+    if (*b > GFX_H - 1)
+        *b = GFX_H - 1;
+    return *l <= *r && *t <= *b;
+}
 
 static void build_table(void)
 {
@@ -166,7 +188,7 @@ static void blit(unsigned x0, unsigned y0, unsigned x1, unsigned y1)
             pairs[i] = (unsigned char)((s[0] << 4 & 0xF0) | (s[1] & 0x0F));
         for (p = 0; p < 4; p++) {
             const unsigned char *hi = plane_hi[p], *lo = plane_lo[p];
-            unsigned char __far *d = VMEM(off);
+            unsigned char __far *d = VMEM_W(off);
 
             vid_outw(SEQ, (0x100u << p) | 2);
             for (i = 0; i < n; i += 2)
@@ -174,6 +196,175 @@ static void blit(unsigned x0, unsigned y0, unsigned x1, unsigned y1)
         }
     }
     vid_outw(SEQ, 0x0F02);              /* all planes, as the BIOS sets */
+}
+
+/* blit, leaving the open window alone */
+static void blit_around(unsigned x0, unsigned y0, unsigned x1, unsigned y1)
+{
+    const struct rect *w = &window;
+    unsigned top, bot;
+
+    if (w->x0 == w->x1 || x1 <= w->x0 || x0 >= w->x1 || y1 <= w->y0
+        || y0 >= w->y1) {
+        blit(x0, y0, x1, y1);
+        return;
+    }
+    top = y0 > w->y0 ? y0 : w->y0;
+    bot = y1 < w->y1 ? y1 : w->y1;
+    if (y0 < top)
+        blit(x0, y0, x1, top);
+    if (bot < y1)
+        blit(x0, bot, x1, y1);
+    if (x0 < w->x0)
+        blit(x0, top, w->x0, bot);
+    if (w->x1 < x1)
+        blit(w->x1, top, x1, bot);
+}
+
+/* Where gfx_box puts the byte it reads to load the latches: Watcom
+   drops a volatile read whose value is unused ("(void)*d"), but not a
+   store to a volatile object (checked in the disassembly) */
+static volatile unsigned char latch_sink;
+
+/* With the Graphics Controller's set/reset, one write puts the colour in
+   all four planes, and its bit mask keeps the pixels outside the box: a
+   partial byte is read first, to load the latches the masked bits come
+   from; a whole byte is just written. */
+void gfx_box(int l, int t, int r, int b, unsigned char colour)
+{
+    unsigned y, i, first, last;
+    unsigned char lmask, rmask;
+
+    if (!(machine_changed & MC_VIDEO) || !clip(&l, &t, &r, &b))
+        return;
+    first = (unsigned)l * 2 / 8;
+    last = ((unsigned)r * 2 + 1) / 8;
+    lmask = (unsigned char)(0xFF >> ((unsigned)l * 2 % 8));
+    rmask = (unsigned char)(0xFF << (7 - ((unsigned)r * 2 + 1) % 8));
+    if (first == last)
+        lmask = rmask = (unsigned char)(lmask & rmask);
+    vid_outw(GC, (unsigned)colour << 8);        /* set/reset: the colour */
+    vid_outw(GC, 0x0F01);                       /* for all four planes */
+    for (y = (unsigned)t; y <= (unsigned)b; y++) {
+        volatile unsigned char __far *d =
+            VMEM((GFX_TOP + y) * LINE_BYTES + first);
+
+        vid_outw(GC, ((unsigned)lmask << 8) | 8);
+        latch_sink = *d;                /* loads the latches */
+        *d = 0xFF;
+        if (first == last)
+            continue;
+        vid_outw(GC, 0xFF08);
+        for (i = first + 1, d++; i < last; i++, d++)
+            *d = 0xFF;
+        vid_outw(GC, ((unsigned)rmask << 8) | 8);
+        latch_sink = *d;
+        *d = 0xFF;
+    }
+    vid_outw(GC, 0xFF08);                       /* as the BIOS sets */
+    vid_outw(GC, 0x0001);
+    vid_outw(GC, 0x0000);
+}
+
+/* The bytes of the saved area: plane by plane, row by row, from the
+   byte holding pixel l to the one holding pixel r */
+static int save_area(int *l, int *t, int *r, int *b, unsigned *first,
+                     unsigned *n)
+{
+    if (!(machine_changed & MC_VIDEO) || !clip(l, t, r, b))
+        return 0;
+    *first = (unsigned)*l / 4;
+    *n = (unsigned)*r / 4 - *first + 1;
+    return 1;
+}
+
+unsigned gfx_save_size(int l, int t, int r, int b)
+{
+    unsigned first, n;
+
+    if (!save_area(&l, &t, &r, &b, &first, &n))
+        return 0;
+    return 4 * (unsigned)(b - t + 1) * n;
+}
+
+void gfx_save(int l, int t, int r, int b, unsigned char __far *buf)
+{
+    unsigned first, n, p, y, i;
+
+    if (!save_area(&l, &t, &r, &b, &first, &n))
+        return;
+    for (p = 0; p < 4; p++) {
+        vid_outw(GC, (p << 8) | 4);
+        for (y = (unsigned)t; y <= (unsigned)b; y++) {
+            volatile unsigned char __far *s =
+                VMEM((GFX_TOP + y) * LINE_BYTES + first);
+
+            for (i = 0; i < n; i++)
+                *buf++ = s[i];
+        }
+    }
+    vid_outw(GC, 0x0004);
+}
+
+void gfx_save_buffer(int l, int t, int r, int b, unsigned char __far *buf)
+{
+    unsigned first, n, p, y, i;
+
+    if (!save_area(&l, &t, &r, &b, &first, &n))
+        return;
+    for (p = 0; p < 4; p++)
+        for (y = (unsigned)t; y <= (unsigned)b; y++) {
+            const unsigned char __far *s = gfx_buf + gfx_row[y] + first * 4;
+
+            for (i = 0; i < n; i++, s += 4)
+                *buf++ = (unsigned char)
+                    (plane_hi[p][(s[0] << 4 & 0xF0) | (s[1] & 0x0F)]
+                     | plane_lo[p][(s[2] << 4 & 0xF0) | (s[3] & 0x0F)]);
+        }
+}
+
+void gfx_put_back(int l, int t, int r, int b,
+                  const unsigned char __far *buf)
+{
+    unsigned first, n, p, y, i;
+
+    if (!save_area(&l, &t, &r, &b, &first, &n))
+        return;
+    for (p = 0; p < 4; p++) {
+        vid_outw(SEQ, (0x100u << p) | 2);
+        for (y = (unsigned)t; y <= (unsigned)b; y++) {
+            volatile unsigned char __far *d =
+                VMEM((GFX_TOP + y) * LINE_BYTES + first);
+
+            for (i = 0; i < n; i++)
+                d[i] = *buf++;
+        }
+    }
+    vid_outw(SEQ, 0x0F02);
+}
+
+void gfx_window(int l, int t, int r, int b)
+{
+    if (!clip(&l, &t, &r, &b)) {
+        window.x0 = window.x1 = 0;
+        return;
+    }
+    window.x0 = (unsigned char)(l & ~3);
+    window.x1 = (unsigned char)((r + 4) & ~3);
+    window.y0 = (unsigned char)t;
+    window.y1 = (unsigned char)(b + 1);
+}
+
+void gfx_window_clear(void)
+{
+    window.x0 = window.x1 = 0;
+}
+
+void gfx_dirty_box(int l, int t, int r, int b)
+{
+    if (clip(&l, &t, &r, &b))
+        gfx_dirty((unsigned)l, (unsigned)t, (unsigned)(r - l + 1),
+                  (unsigned)(b - t + 1));
 }
 
 void gfx_flush(void)
@@ -186,10 +377,10 @@ void gfx_flush(void)
         return;
     }
     if (all_dirty)
-        blit(0, 0, GFX_W, GFX_H);
+        blit_around(0, 0, GFX_W, GFX_H);
     else
         for (i = 0; i < nrects; i++)
-            blit(rects[i].x0, rects[i].y0, rects[i].x1, rects[i].y1);
+            blit_around(rects[i].x0, rects[i].y0, rects[i].x1, rects[i].y1);
     nrects = 0;
     all_dirty = 0;
 }
@@ -257,7 +448,7 @@ void gfx_capture(const char *path)
             /* read plane p, chosen again for each piece in case anything
                used the Graphics Controller while DOS was writing */
             vid_outw(GC, (p << 8) | 4);
-            write_staged(h, VMEM(off), 400, path);
+            write_staged(h, VMEM_W(off), 400, path);
         }
     }
     vid_outw(GC, 0x0004);               /* read plane 0, as the BIOS sets */

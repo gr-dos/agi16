@@ -20,11 +20,13 @@
 #define V_EGO_DIR    6          /* ego's direction, 0-8 */
 #define V_DELAY      10         /* the cycle delay, in 1/20 s */
 #define V_KEY        19         /* the key pressed this cycle */
+#define V_WINDOW_TIMER 21       /* a window's time open, in 1/2 s */
 #define V_EGO_VIEW   16         /* ego's view, set by new.room */
 #define F_EGO_WATER  0          /* ego is wholly on water */
 #define F_EGO_HIDDEN 1          /* none of ego's cel was drawn */
 #define F_EGO_SIGNAL 3          /* ego is on a signal line */
 #define F_NEW_ROOM   5          /* set by new.room, for one cycle */
+#define F_PRINT_MODE 15         /* the next window stays open, unwaited */
 
 extern unsigned char vars[VARS];
 extern unsigned char flags[FLAGS];      /* 0 or 1 */

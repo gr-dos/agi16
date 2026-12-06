@@ -158,7 +158,7 @@ ARCHITECTURE.md, "Test design".
       fixtures (`scripts/make-malformed`).
 - [ ] `logic`: the load-time bytecode scan; the dispatcher; the M1
       commands, tests and control codes; the call depth limit. *Done
-      except the commands that belong to other modules (text, sound), which are `[pending]` until those
+      except the commands that belong to other modules (sound), which are `[pending]` until those
       modules exist. `/nogfx`, `/cycles` and `/trace` run it.*
 - [x] `timer`: the INT 8 handler (60 Hz, BIOS chaining, EOI ownership),
       and the main loop with `v10`. The main loop's other steps (sound,
@@ -169,11 +169,15 @@ ARCHITECTURE.md, "Test design".
       locally captured oracle. Erasing and redrawing objects around
       `draw.pic` comes with `obj`.*
 - [x] `gfx_ega`: mode 0Dh, the blit table, dirty rectangles, ROM font
-      text, captures. *Clipping blits against an open text window comes
-      with `text`; the game area's position (line 8) is to be confirmed
-      against 2.936.*
-- [ ] `text`: message windows, restored from the packed buffer; the quit
-      prompt.
+      text, captures. *The game area's position (line 8) is to be
+      confirmed against 2.936.*
+- [x] `text`: message windows, restored from the packed buffer; the quit
+      prompt. *`print` and `quit(0)`, with `%` substitutions, wrapping,
+      "too verbose", `f15`, `v21`, and blits clipped around an open
+      window; checked against captures built from the text alone
+      (`check-captures --window`), with key scripts' `reply` lines. The
+      `hello` scenario is step 211. The status and input lines,
+      `display` and the other window commands come later.*
 - [x] `view` and `obj`: cel drawing, mirroring, placement, motion,
       priority, control lines, the horizon, and the compositing rules
       (ARCHITECTURE.md). *Normal motion and cycling, which is all the

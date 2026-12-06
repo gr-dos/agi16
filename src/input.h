@@ -28,6 +28,18 @@ void input_set_key(unsigned ascii, unsigned scan, unsigned c);
 /* controller(c) */
 int input_controller(unsigned c);
 
+/* A text window's wait (NAGI): the keys already waiting are discarded,
+   then keys are read until Enter (returns 1) or Esc (0); others are
+   ignored, and do not reach v19 or the controllers. With /keys, the
+   script's reply lines for this cycle are the keys; if they run out,
+   it is a usage error, since nothing else could answer. */
+int input_wait_reply(void);
+
+/* The same, for a window that closes by itself when wait timer ticks
+   have passed since start (v21): returns when they have, or at Enter or
+   Esc. With /keys, a window with no reply waits the time out. */
+void input_wait_reply_until(unsigned long start, unsigned long wait);
+
 /* Acts on one key as INT 16h gives it: AH scan code, AL ASCII code */
 void input_key(unsigned ax);
 

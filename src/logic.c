@@ -27,6 +27,7 @@
 #include "debug.h"
 #include "input.h"
 #include "obj.h"
+#include "text.h"
 #include "view.h"
 
 #define OP_IF    0xFF
@@ -52,6 +53,7 @@
 #define A_POSITION   37
 #define A_SET_VIEW   41
 #define A_SET_KEY    121
+#define A_PRINT     101
 #define A_QUIT      134
 
 /* Tests */
@@ -86,7 +88,6 @@ static int pending(unsigned char op)
     case 98:    /* load.sound */
     case 99:    /* sound */
     case 100:   /* stop.sound */
-    case 101:   /* print */
         return 1;
     }
     return 0;
@@ -339,6 +340,20 @@ static void trace_cmd(const struct cmd *c, const unsigned char *a)
 
 /* ------------------------------------------------------------------ */
 /* Running */
+
+const char *logic_message(unsigned lnum, unsigned num)
+{
+    const unsigned char *p = logics[lnum].p;
+    unsigned base, count, moff = 0;
+
+    if (p == NULL)
+        return NULL;
+    base = 2 + word(p) + 1;
+    count = p[base - 1];
+    if (num >= 1 && num <= count)
+        moff = word(p + base + 2 + 2 * (num - 1));
+    return moff != 0 ? (const char *)p + base + moff : NULL;
+}
 
 /* The message num of logic lnum, checked to exist. */
 static const char *message(unsigned lnum, unsigned off, unsigned num)
@@ -714,6 +729,7 @@ static int run(unsigned num, unsigned depth)
                 err_str(" is not loaded");
                 err_end(EXIT_DATA);
             }
+            text_draw_pic();            /* before the buffer changes */
             obj_pic_shown = 0;
             gfx_dirty_clear();
             obj_erase_all();
@@ -722,6 +738,7 @@ static int run(unsigned num, unsigned depth)
             break;
         }
         case A_SHOW_PIC:
+            text_show_pic();
             obj_pic_shown = 1;
             gfx_dirty_all();
             gfx_flush();
@@ -760,9 +777,14 @@ static int run(unsigned num, unsigned depth)
         case A_SET_KEY:
             input_set_key(a[0], a[1], a[2]);
             break;
+        case A_PRINT:
+            text_print(message(num, off, a[0]), num);
+            break;
         case A_QUIT:
-            /* No prompt yet (the text module): quit at once. */
-            finish();
+            /* quit(1) at once; quit(0) asks first (NAGI) */
+            if (a[0] == 1 || text_quit_prompt())
+                finish();
+            break;
         default:
             if (!pending(op))
                 not_implemented(num, off, "action command ", c->name);

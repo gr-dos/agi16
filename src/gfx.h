@@ -64,6 +64,32 @@ void gfx_flush(void);
 void gfx_text(unsigned col, unsigned row, const char *s,
               unsigned char fg, unsigned char bg);
 
+/* Fills a rectangle of the game area on the screen only (video memory),
+   in AGI pixels, corners inclusive, clipped to the game area: for text
+   windows. */
+void gfx_box(int l, int t, int r, int b, unsigned char colour);
+
+/* An open text window (inclusive corners, clipped): until
+   gfx_window_clear, gfx_flush leaves it alone, blitting the rest of
+   each rectangle. It is widened to whole EGA bytes (4 AGI pixels), so
+   up to 3 pixels beside it wait for its closing. */
+void gfx_window(int l, int t, int r, int b);
+void gfx_window_clear(void);
+
+/* The screen under a text window (inclusive corners, clipped), whole
+   EGA bytes, four planes: the bytes it takes (0 with nothing to keep,
+   or no display); saving it from video memory, or making it from the
+   packed buffer (as a blit would show it); and putting it back. */
+unsigned gfx_save_size(int l, int t, int r, int b);
+void gfx_save(int l, int t, int r, int b, unsigned char __far *buf);
+void gfx_save_buffer(int l, int t, int r, int b, unsigned char __far *buf);
+void gfx_put_back(int l, int t, int r, int b,
+                  const unsigned char __far *buf);
+
+/* gfx_dirty for a rectangle given by inclusive corners, which may lie
+   partly outside the game area */
+void gfx_dirty_box(int l, int t, int r, int b);
+
 /* Writes a framebuffer capture of video memory to path
    (docs/ARCHITECTURE.md, "Framebuffer captures"). */
 void gfx_capture(const char *path);

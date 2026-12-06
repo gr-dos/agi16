@@ -24,6 +24,11 @@
  *                    (decimal, or 0x hex; 0 0 is Ctrl-Break)
  *   N key NAME       up, down, left, right, home, end, pgup, pgdn,
  *                    stop (the keypad's 5), enter, esc, break
+ *   N reply KEY      a key (A S or a NAME) for a text window waiting in
+ *                    cycle N; the cycle's dump and capture lines before
+ *                    it are done while the window is shown. A reply no
+ *                    window took by the end of its cycle (or the quit
+ *                    that ends it) is a usage error
  *   N dump           a record in the /dump file, at the end of cycle N
  *   N capture [F]    a capture to F (default: the /capture file), at
  *                    the end of cycle N; not with /nogfx
@@ -138,7 +143,9 @@ void debug_dump_close(void)
 #define K_KEY     0
 #define K_DUMP    1
 #define K_CAPTURE 2
-#define K_GIVEN   3             /* a key input_poll has taken */
+#define K_REPLY   3
+#define K_DONE    4             /* a key or reply taken, or a dump or
+                                   capture done during a window */
 
 struct action {
     unsigned long cycle;
@@ -281,8 +288,9 @@ void debug_keys_load(int video)
         kind = next_word(&p);
         if (kind == NULL)
             keys_fail("an action is missing");
-        if (stricmp(kind, "key") == 0) {
-            a->kind = K_KEY;
+        if (stricmp(kind, "key") == 0 || stricmp(kind, "reply") == 0) {
+            a->kind = (unsigned char)(stricmp(kind, "key") == 0 ? K_KEY
+                                                               : K_REPLY);
             w = next_word(&p);
             if (w != NULL && ((w[0] | 0x20) >= 'a' && (w[0] | 0x20) <= 'z')) {
                 unsigned k;
@@ -331,21 +339,64 @@ int debug_keys_next(unsigned *ax)
     for (i = next_act; i < nacts && acts[i].cycle == cur_cycle; i++)
         if (acts[i].kind == K_KEY) {
             *ax = acts[i].ax;
-            acts[i].kind = K_GIVEN;
+            acts[i].kind = K_DONE;
             return 1;
         }
     return 0;
 }
 
+static void dump_or_capture(const struct action *a)
+{
+    if (a->kind == K_REPLY) {
+        /* a reply no window took: a print or prompt the script expected
+           did not wait, which a test must not pass over */
+        err_begin();
+        err_str(debug_keys_path);
+        err_str(": cycle ");
+        err_uint(a->cycle);
+        err_str(": a reply that no window took");
+        err_end(EXIT_USAGE);
+    }
+    if (a->kind == K_DUMP)
+        debug_dump(debug_dump_path, cur_cycle);
+    else if (a->kind == K_CAPTURE)
+        gfx_capture(a->file != NULL ? a->file : gfx_capture_path);
+}
+
+int debug_reply_next(unsigned *ax)
+{
+    unsigned i;
+
+    for (i = next_act; i < nacts && acts[i].cycle == cur_cycle; i++) {
+        struct action *a = &acts[i];
+
+        if (a->kind == K_DUMP || a->kind == K_CAPTURE) {
+            dump_or_capture(a);
+            a->kind = K_DONE;
+        } else if (a->kind == K_REPLY) {
+            a->kind = K_DONE;
+            *ax = a->ax;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void debug_no_reply(void)
+{
+    err_begin();
+    err_str(debug_keys_path);
+    err_str(": cycle ");
+    err_uint(cur_cycle);
+    err_str(": a window waits for Enter or Esc, and the script has no "
+            "reply for it");
+    err_end(EXIT_USAGE);
+}
+
 void debug_cycle_end(void)
 {
     while (next_act < nacts && acts[next_act].cycle <= cur_cycle) {
-        const struct action *a = &acts[next_act++];
-
-        if (a->kind == K_DUMP)
-            debug_dump(debug_dump_path, cur_cycle);
-        else if (a->kind == K_CAPTURE)
-            gfx_capture(a->file != NULL ? a->file : gfx_capture_path);
+        dump_or_capture(&acts[next_act++]);
     }
 }
 

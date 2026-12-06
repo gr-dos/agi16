@@ -17,7 +17,8 @@ like 2=1,7=128 (every other variable must be 0) and FLAGS a list like
 --expect checks only the items named: vN=VALUE, fN=0 or 1, or
 oN.FIELD=VALUE for object N's view, loop, cel, x, y, pri, dir, motion,
 step, steptime, cycletime or flags (bit 0 animated, 1 drawn, 2
-updating, 3 cycling; src/obj.h).
+updating, 3 cycling; src/obj.h), or vis.X.Y=C / pri.X.Y=C for a pixel of
+the visual or priority plane, or vis.all=C / pri.all=C for every pixel.
 
 --records checks the cycles of the file's records, in order: CYCLES is
 a list like 2,10,21.
@@ -67,13 +68,27 @@ def expect(path, items):
     try:
         _, vars_, flags = picmap.dump_state(path)
         objs = picmap.dump_objects(path)
+        planes = dict(zip(("vis", "pri"), picmap.dump_planes(path)))
     except (picmap.MapError, OSError) as e:
         return [str(e)]
     errors = []
     for item in items:
         name, want = item.split("=")
         want = int(want)
-        if name[0] == "v":
+        if name.split(".")[0] in planes:
+            plane, *where = name.split(".")
+            if where == ["all"]:
+                bad = [(x, y) for y in range(picmap.H) for x in range(picmap.W)
+                       if planes[plane][y][x] != want]
+                if bad:
+                    errors.append("%s: (%d,%d) is %d, expected %d everywhere"
+                                  % (name, bad[0][0], bad[0][1],
+                                     planes[plane][bad[0][1]][bad[0][0]],
+                                     want))
+                continue
+            x, y = int(where[0]), int(where[1])
+            got = planes[plane][y][x]
+        elif name[0] == "v":
             got = vars_[int(name[1:])]
         elif name[0] == "f":
             got = 1 if int(name[1:]) in flags else 0
