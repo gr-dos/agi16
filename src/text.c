@@ -19,8 +19,9 @@
  *   it). A code's number saturates at 9999; %v of a variable above 255,
  *   %m or %g of a message the logic lacks, give nothing; a padding above
  *   10 digits is 10. Substitutions nest at most 8 deep, and building
- *   stops at TEXT_MAX characters or after reading VISITS_MAX source
- *   characters (agi16's limits; 2.936's are unknown).
+ *   stops at TEXT_MAX characters or after reading VISITS_MAX characters,
+ *   every one counted, digits and codes included; a code the budget
+ *   ends partway is left undone (agi16's limits; 2.936's are unknown).
  * - It is wrapped to 30 columns: a line that fills breaks at its last
  *   space, which becomes the line's end, or at the width if it has none;
  *   a literal character never breaks; a line exactly as wide as the
@@ -61,8 +62,8 @@
 #define WIDTH      30           /* print's wrap width */
 #define LINES_MAX  19           /* more lines: "too verbose" */
 #define DEPTH_MAX  8            /* substitutions within substitutions */
-#define VISITS_MAX 2048         /* source characters read in building a
-                                   text, substitutions included */
+#define VISITS_MAX 2048         /* characters read in building a text,
+                                   every one counted (build_done) */
 #define ROW_MIN    (GFX_TOP / 8)        /* the game area's first text row */
 #define HEIGHT     20           /* the rows a window is centred in */
 
@@ -93,13 +94,37 @@ static int is_literal(unsigned i)
     return literal[i / 8] >> (i % 8) & 1;
 }
 
+/* Building stops once the text is full or VISITS_MAX characters have
+   been read: every character a message, a substitution or a %v's
+   number is made of, the \ and % and the code's letter, digits and |
+   included. So substitutions referring to each other, even ones that
+   give nothing or are long runs of digits, cost a bounded time on an
+   8088. */
+static int build_done(void)
+{
+    return ntext == TEXT_MAX || visits >= VISITS_MAX;
+}
+
+/* Charges reading one character: 0 once the budget is spent */
+static int spend(void)
+{
+    if (visits >= VISITS_MAX)
+        return 0;
+    visits++;
+    return 1;
+}
+
 /* A % code's number: all its digits, the value saturating at 9999
-   (checked before each step, so it never wraps in 16 bits) */
+   (checked before each step, so it never wraps in 16 bits). NULL if the
+   budget runs out before the number ends: the code is then left
+   undone, not taken as complete. */
 static const char *digits(const char *s, unsigned *n)
 {
     unsigned v = 0;
 
     while (*s >= '0' && *s <= '9') {
+        if (!spend())
+            return NULL;
         v = v > 999 ? 9999 : v * 10 + (unsigned)(*s - '0');
         if (v > 9999)
             v = 9999;
@@ -109,28 +134,21 @@ static const char *digits(const char *s, unsigned *n)
     return s;
 }
 
-/* Building stops once the text is full or VISITS_MAX source characters
-   have been read, so that substitutions referring to each other, even
-   ones that give nothing, cost a bounded time on an 8088. */
-static int build_done(void)
-{
-    return ntext == TEXT_MAX || visits >= VISITS_MAX;
-}
-
 static void build(const char *s, unsigned lnum, unsigned depth)
 {
     while (*s != '\0' && !build_done()) {
         unsigned n;
 
-        visits++;
+        if (!spend())
+            return;
         if (*s == '\\') {
-            if (*++s == '\0')
+            if (*++s == '\0' || !spend())
                 return;
             put(*s++, 1);
         } else if (*s == '%') {
             char k = *++s;
 
-            if (k == '\0')
+            if (k == '\0' || !spend())
                 return;
             s++;
             switch (k) {
@@ -138,9 +156,12 @@ static void build(const char *s, unsigned lnum, unsigned depth)
                 char num[12];
                 unsigned pad = 0, len, i;
 
-                s = digits(s, &n);
-                if (*s == '|')
-                    s = digits(s + 1, &pad);
+                if ((s = digits(s, &n)) == NULL)
+                    return;
+                if (*s == '|') {
+                    if (!spend() || (s = digits(s + 1, &pad)) == NULL)
+                        return;
+                }
                 if (pad > 10)
                     pad = 10;
                 if (n > 255)
@@ -162,7 +183,8 @@ static void build(const char *s, unsigned lnum, unsigned depth)
                 unsigned from = k == 'g' ? 0 : lnum;
                 const char *m;
 
-                s = digits(s, &n);
+                if ((s = digits(s, &n)) == NULL)
+                    return;
                 m = logic_message(from, n);
                 if (m != NULL && depth < DEPTH_MAX)
                     build(m, from, depth + 1);
@@ -171,7 +193,8 @@ static void build(const char *s, unsigned lnum, unsigned depth)
             case 's':
             case 'o':
             case 'w':
-                s = digits(s, &n);
+                if ((s = digits(s, &n)) == NULL)
+                    return;
                 break;
             default:
                 break;

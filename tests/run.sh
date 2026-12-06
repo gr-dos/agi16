@@ -409,6 +409,7 @@ cat > KV.TXT <<'EOS'
 EOS
 printf '3 reply esc\n4 dump\n5 reply esc\n6 dump\n7 reply enter\n' > KQ2.TXT
 printf '1 reply enter\n2 reply enter\n' > KU.TXT
+printf '2 reply enter\n3 reply enter\n' > KL.TXT
 step=50
 for case in $malformed; do
     printf 'call run %d /check /errout bad\\%s\n' "$step" "$case" >> ega.bat
@@ -470,7 +471,7 @@ rem --- objects on the EGA 8086
 call run 143 /nogfx /cycles:40 /dump:MO.DMP oright
 call run 144 /cycles:25 /capture:MO1.CAP oleft
 rem --- a message referring to itself, on the 8086
-call run 220 /nogfx /cycles:3 /stats /keys:ENTER2.TXT tloop
+call run 220 /nogfx /cycles:4 /stats /keys:KL.TXT tloop
 EOS
 
 # dosbox MACHINE BATCH [-set SETTING]...
@@ -1411,12 +1412,14 @@ obj_expect 218 TQ2.DMP@4 f15=1 v21=0
 obj_expect 218 TQ2.DMP@6 f15=0 v21=1
 obj_expect 218 TQ2.DMP@7 f15=1 v21=1
 # 220: on the 8086 at cycles=300, a message referring to itself 8 times
-# 8 deep (16 million substitutions unbounded) is ended by the budget
-# well within 2 seconds (cycle 1 draws its picture too)
+# 8 deep (16 million substitutions unbounded, cycle 2), and one
+# referring to itself twice with 1,000 digits each time (cycle 3; with
+# the digits uncounted, about 680,000 digits read), are ended by the
+# budget well within 2 seconds (cycle 1 draws its picture too)
 rc 220 0
 t220=$(tr -d '\r' 2>/dev/null < O220.TXT | sed -n 's/^ticks: //p')
 if [ -n "$t220" ] && [ "$t220" -lt 120 ]; then ok; else not_ok "step 220: ${t220:-?} ticks, expected under 120"; fi
-note "a self-referring message on the 8086 at cycles=300: $t220 ticks for 3 cycles"
+note "self-referring messages on the 8086 at cycles=300: $t220 ticks for 4 cycles"
 # 219: a reply that no window took (hello waits only in cycle 2)
 rc 219 1
 expect 219 <<'EOS'
