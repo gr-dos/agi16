@@ -74,6 +74,8 @@ wdigit lunkact lunktest largs lskip lmid lback lor lnot lsaid"
 # Logics that pass the load-time scan but fail when run, in step order
 # from 80.
 runfail="rdeep rmsg rnoimp rnolog robj rhas"
+# and more from 258
+runfail2="rpicdir rviewdir rsnddir rctl rpicff"
 
 # Views that fail the load-time check, from step 150, and object games
 # that fail when run, from 170.
@@ -380,6 +382,19 @@ rem --- a speaker on before agi16, which never plays a sound, stays on
 state /break:speaker
 call run 240 /nogfx /cycles:10 /dump:SO.DMP sown
 state /restore
+rem --- control lines; priority screens
+call run 245 /nogfx /cycles:1 /dump:PC.DMP pctrl
+call run 246 /cycles:1 /capture:PCV.CAP pctrl
+call run 247 /cycles:1 /keys:KPL.TXT /capture:PRLE.CAP prlines
+call run 248 /cycles:1 /keys:KPF.TXT /capture:PRFE.CAP prfill
+call run 249 /cycles:1 /keys:KPP.TXT /capture:PRPE.CAP prpens
+call run 250 /cycles:1 /keys:KPC.TXT /capture:PRCE.CAP prctrl
+call run 251 /nogfx /cycles:1 /dump:PRV.DMP prctrl
+call run 252 /cycles:1 /errout /keys:KPN.TXT /dump:PRX.DMP prctrl
+call run 253 /cycles:1 /errout /keys:KPB.TXT prctrl
+call run 254 /cycles:1 /keys:KG0.TXT /dump:QP0.DMP qpri0
+call run 255 /cycles:1 /keys:KG1.TXT /dump:QP1.DMP qpri1
+call run 256 /cycles:1 /keys:KG2.TXT /dump:QP2.DMP qpri2
 EOS
 # The text scripts: a capture of each window while it waits, then its
 # reply. KT's first reply ("a") is ignored, and the dump and capture
@@ -433,6 +448,17 @@ cat > KV.TXT <<'EOS'
 EOS
 printf '3 reply esc\n4 dump\n5 reply esc\n6 dump\n7 reply enter\n' > KQ2.TXT
 printf '1 reply enter\n2 reply enter\n' > KU.TXT
+# The priority screen scripts: show.pri.screen waits in cycle 1; its
+# screen is captured, then any key ends it. KPN has no reply for it,
+# KPB gives Ctrl-Break.
+for kp in L F P C M; do
+    printf '1 capture PR%s.CAP\n1 reply 32 57\n' $kp > KP$kp.TXT
+done
+printf '1 dump\n' > KPN.TXT
+printf '1 reply break\n' > KPB.TXT
+for kq in 0 1 2; do
+    printf '1 capture QP%s.CAP\n1 reply 97 30\n1 dump\n' $kq > KG$kq.TXT
+done
 printf '2 reply enter\n3 reply enter\n' > KL.TXT
 # The sound scripts. Each first dumps in cycle 1, before a sound starts:
 # creating the dump file can take tens of ticks, while notes go on.
@@ -454,6 +480,11 @@ for case in $runfail; do
     step=$((step + 1))
 done
 printf 'call run 86 /check /errout bad\\lbigsaid\n' >> ega.bat
+step=258
+for case in $runfail2; do
+    printf 'call run %d /nogfx /cycles:2 /errout bad\\%s\n' "$step" "$case" >> ega.bat
+    step=$((step + 1))
+done
 step=150
 for case in $badviews; do
     printf 'call run %d /check /errout bad\\%s\n' "$step" "$case" >> ega.bat
@@ -510,6 +541,8 @@ call run 237 /sndtest
 call run 238 /cycles:40 /dump:MS.DMP ssnd
 call run 243 /cycles:5 /keys:KS6.TXT /dump:MX.DMP stext
 call run 244 /nogfx /cycles:7 /keys:KS7.TXT /dump:MA.DMP ssnd
+rem --- a priority screen on the 8086
+call run 257 /cycles:1 /keys:KPM.TXT /capture:PRME.CAP prctrl
 EOS
 
 # dosbox MACHINE BATCH [-set SETTING]...
@@ -1652,6 +1685,58 @@ rc 240 0
 expect 240 < /dev/null
 check "step 240: the speaker on before" grep -q '^speaker: 3' S240A.TXT
 obj_expect 240 SO.DMP@+ f209=1 snd.num=65535 snd.speaker=3
+# 245-246: control lines bound the priority fills, not the visual one
+rc 245 0
+expect 245 < /dev/null
+map_check 245 pctrl PC.DMP
+rc 246 0
+expect 246 < /dev/null
+map_capture 246 pctrl PCV.CAP
+# map_pri_capture STEP MAP|DUMP CAPTURE: a capture of a priority screen
+map_pri_capture() {
+    case $2 in
+    *.DMP*) pc_args="--pri-dump $work/$2" ;;
+    *) pc_args="--pri-map $(map_path "$2")" ;;
+    esac
+    if out=$(python3 -I "$top/scripts/check-captures" $pc_args "$work/$3" 2>&1); then
+        ok
+    else
+        not_ok "step $1: $out"
+    fi
+}
+# 247-250, 257 (the 8086): show.pri.screen shows each hand-written
+# picture's priority plane as its map has it, until a key; then the
+# picture is back on the screen
+for pr in "247 lines L" "248 fill F" "249 pens P" "250 ctrl C" "257 ctrl M"; do
+    set -- $pr
+    rc "$1" 0
+    expect "$1" < /dev/null
+    map_pri_capture "$1" "p$2" "PR$3.CAP"
+    map_capture "$1" "p$2" "PR$3E.CAP"
+done
+# 251: with no display, show.pri.screen does nothing and waits for
+# nothing
+rc 251 0
+expect 251 < /dev/null
+map_check 251 pctrl PRV.DMP
+# 252: a key script with no reply for it; 253: Ctrl-Break while it waits
+rc 252 1
+expect 252 <<'EOS'
+agi16: KPN.TXT: cycle 1: show.pri.screen waits for a key, and the script has no reply for it
+EOS
+rc 253 4
+expect 253 <<'EOS'
+agi16: stopped by Ctrl-Break
+EOS
+# 254-256: the Questive pictures' priority screens (qpri0-2), against
+# agi16's own dumps of them: these check the display of the priority
+# plane only; the oracle for the planes is a local capture of 2.936
+# running the same games (docs/ARCHITECTURE.md, "Oracles")
+for qp in 0 1 2; do
+    rc $((254 + qp)) 0
+    expect $((254 + qp)) < /dev/null
+    map_pri_capture $((254 + qp)) QP$qp.DMP@+ QP$qp.CAP
+done
 # 219: a reply that no window took (hello waits only in cycle 2)
 rc 219 1
 expect 219 <<'EOS'
@@ -1795,6 +1880,11 @@ EOS
     rhas)     printf '%s\n' 'agi16: logic 0, offset 0x0003: test command has is not implemented yet' ;;
     lbigsaid) printf '%s\n' 'agi16: logic 0, offset 0xFF79: the arguments run past the end of the bytecode' ;;
     robj)     printf '%s\n' 'agi16: logic 0, offset 0x0000: animate.obj: object 20 does not exist' ;;
+    rpicdir)  printf '%s\n' 'agi16: picture 5: not in PICDIR' ;;
+    rviewdir) printf '%s\n' 'agi16: view 5: not in VIEWDIR' ;;
+    rsnddir)  printf '%s\n' 'agi16: sound 5: not in SNDDIR' ;;
+    rctl)     printf '%s\n' 'agi16: logic 0, offset 0x0000: set.key: controller 50 does not exist' ;;
+    rpicff)   printf '%s\n' 'agi16: picture 0: not in PICDIR' ;;
     wordoff)  printf '%s\n' 'agi16: bad\wordoff\WORDS.TOK: the offset of letter 0 is not within the file' ;;
     esac
 }
@@ -1818,6 +1908,14 @@ rc 86 2
 expect 86 <<EOS
 $(malformed_expect lbigsaid)
 EOS
+step=258
+for case in $runfail2; do
+    rc $step 2
+    expect $step <<EOS
+$(malformed_expect "$case")
+EOS
+    step=$((step + 1))
+done
 # the same run-time error in mode 0Dh: the message in text mode, and the
 # mode restored (the state check)
 rc 18 2

@@ -36,9 +36,10 @@ int debug_keys_next(unsigned *ax);
    it in the script are done first, with the window on the screen */
 int debug_reply_next(unsigned *ax);
 
-/* A window waits for Enter or Esc and the script has no reply for it:
-   a usage error */
-void debug_no_reply(void);
+/* Something waits for a reply and the script has no reply for it: a
+   usage error. what says what waits, e.g. "a window waits for Enter or
+   Esc". */
+void debug_no_reply(const char *what);
 #pragma aux debug_no_reply aborts;
 
 /* The end of the cycle, after the screen is updated, or when quit ends

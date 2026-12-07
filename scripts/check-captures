@@ -5,6 +5,8 @@ usage: scripts/check-captures PREFIX
        scripts/check-captures --blank FILE
        scripts/check-captures --map MAP FILE
        scripts/check-captures --dump DUMP FILE
+       scripts/check-captures --pri-map MAP FILE
+       scripts/check-captures --pri-dump DUMP FILE
        scripts/check-captures --window DUMP FONT FILE COL ROW LINE...
 
 PREFIX is the path of the files /gfxtest:P wrote: PREFIX1.CAP to
@@ -31,6 +33,10 @@ same moment (a key script's dump and capture lines of one cycle): the
 game area is the dump's visual plane (DUMP may name one record of
 several, PATH@N, PATH@N:K or PATH@N+, as in scripts/check-dump), the
 rest of the screen black.
+
+--pri-map MAP FILE and --pri-dump DUMP FILE are the same for a capture
+of the priority screen (show.pri.screen): the game area is the priority
+plane of MAP or DUMP, priority n shown as EGA colour n.
 
 --window checks a capture of a message window open over the game area:
 the game area is DUMP's visual plane (taken at the same moment, or any
@@ -212,25 +218,28 @@ def gfxtest(prefix):
     return errors
 
 
+# --map, --dump, --pri-map, --pri-dump: how the expected file is read,
+# and which of its planes (0 visual, 1 priority) fills the game area
+PLANE_MODES = {
+    "--map": (picmap.read_map, 0),
+    "--dump": (picmap.dump_planes, 0),
+    "--pri-map": (picmap.read_map, 1),
+    "--pri-dump": (picmap.dump_planes, 1),
+}
+
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--blank":
         err = compare(sys.argv[2], [bytes(PLANE)] * 4)
         errors = [err] if err else []
-    elif len(sys.argv) == 4 and sys.argv[1] == "--map":
+    elif len(sys.argv) == 4 and sys.argv[1] in PLANE_MODES:
+        read, which = PLANE_MODES[sys.argv[1]]
         try:
-            vis, _ = picmap.read_map(sys.argv[2])
+            plane = read(sys.argv[2])[which]
         except (picmap.MapError, OSError) as e:
             errors = [str(e)]
         else:
-            err = compare(sys.argv[3], planes(screen_pixels(vis, [], b"")))
-            errors = [err] if err else []
-    elif len(sys.argv) == 4 and sys.argv[1] == "--dump":
-        try:
-            vis, _ = picmap.dump_planes(sys.argv[2])
-        except (picmap.MapError, OSError) as e:
-            errors = [str(e)]
-        else:
-            err = compare(sys.argv[3], planes(screen_pixels(vis, [], b"")))
+            err = compare(sys.argv[3], planes(screen_pixels(plane, [], b"")))
             errors = [err] if err else []
     elif len(sys.argv) >= 7 and sys.argv[1] == "--window":
         try:

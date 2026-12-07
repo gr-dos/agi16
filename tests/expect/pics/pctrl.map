@@ -1,0 +1,31 @@
+# PIC_CONTROL. Only the priority screen is drawn on until the visual
+# fill, which finds every visual pixel still white (15), so the whole
+# visual plane ends yellow (14). The last fill, priority only with
+# priority 12, turns every red (4) priority pixel connected to (100,100)
+# to 12: all but the regions the control lines close off.
+fill 14 12
+# F1 F2 00 F6: the box (10,10)-(40,30) in priority 0
+h 10 10 40 - 0
+h 30 10 40 - 0
+v 10 10 30 - 0
+v 40 10 30 - 0
+# F2 01 F6 (10,20)-(40,20), over the box's sides
+h 20 10 40 - 1
+# F2 02 F6 (25,20)-(25,30), over the two lines it meets
+v 25 20 30 - 2
+# F2 03 F6: the box (60,10)-(80,30) in priority 3
+h 10 60 80 - 3
+h 30 60 80 - 3
+v 60 10 30 - 3
+v 80 10 30 - 3
+# F2 09 F8 (20,15): the top half, inside lines of priorities 0 and 1
+rect 11 11 39 19 - 9
+# F2 0A F8 (15,25): the bottom left, inside priorities 0, 1 and 2
+rect 11 21 24 29 - 10
+# the bottom right is filled by nothing: still red
+rect 26 21 39 29 - 4
+# F2 0B F8 (70,20): inside the priority 3 box
+rect 61 11 79 29 - 11
+# F2 05 F8 (10,10): a control line is not red: nothing
+# F0 0E F3 F8 (30,25): the visual fill, above; the priority lines do not
+# stop it

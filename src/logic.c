@@ -51,6 +51,7 @@
 #define A_DRAW_PIC   25
 #define A_SHOW_PIC   26
 #define A_DISCARD_PIC 27
+#define A_SHOW_PRI_SCREEN 29
 #define A_LOAD_VIEW  30
 #define A_ANIMATE_OBJ 33
 #define A_DRAW       35
@@ -747,6 +748,17 @@ static int run(unsigned num, unsigned depth)
             break;
         case A_DISCARD_PIC:
             discard(pictures, vars[a[0]]);
+            break;
+        case A_SHOW_PRI_SCREEN:
+            /* The priority screen until a key is pressed (the AGI
+               Specs), then the picture again; with no display, nothing.
+               Its keys reach neither v19 nor the controllers (to be
+               confirmed against 2.936). */
+            if (with_video) {
+                gfx_show_priority(1);
+                input_wait_key();
+                gfx_show_priority(0);
+            }
             break;
         case A_LOAD_VIEW:
             load(views, RES_VIEW, a[0]);

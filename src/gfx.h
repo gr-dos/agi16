@@ -58,6 +58,12 @@ void gfx_dirty_clear(void);
    no display (/nogfx), only forgets them. */
 void gfx_flush(void);
 
+/* show.pri.screen: on, the whole game area is redrawn showing each
+   pixel's priority (priority n as colour n) instead of its colour, and
+   so is every later flush; off, it is redrawn as it is. With no display
+   (/nogfx), the dirty rectangles are only forgotten. */
+void gfx_show_priority(int on);
+
 /* Draws s in video memory only, in the ROM 8x8 font, from text cell
    (col, row), in colours fg on bg; characters past column 39 are not
    drawn. */

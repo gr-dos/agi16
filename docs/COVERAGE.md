@@ -146,7 +146,7 @@ argument (0 only in 2.089), and `print.at` / `print.at.v` take 4
 | 26 | 1A | `show.pic` | — | M1: done |
 | 27 | 1B | `discard.pic` | `v` | M1: done |
 | 28 | 1C | `overlay.pic` | `v` |  |
-| 29 | 1D | `show.pri.screen` | — |  |
+| 29 | 1D | `show.pri.screen` | — | M1: done |
 | 30 | 1E | `load.view` | `n` | M1: done |
 | 31 | 1F | `load.view.v` | `v` |  |
 | 32 | 20 | `discard.view` | `n` |  |
