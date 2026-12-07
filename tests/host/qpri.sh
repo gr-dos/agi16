@@ -300,6 +300,91 @@ case $(resolve changed) in
     *) not_ok "resolve: accepted a changed payload" ;;
 esac
 
+# extraction (issue #14): absent entries are skipped and keep the other
+# pictures' numbers; a directory or volume that does not hold whole
+# pictures in VOL.0 is refused, naming the game and the picture
+python3 -I - "$top/scripts" "$work/ext" > "$work/out" 2>&1 <<'PY'
+import os, sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import qpri
+out = sys.argv[2]
+
+def ent(off, vol=0):
+    return bytes([vol << 4 | off >> 16, off >> 8 & 0xFF, off & 0xFF])
+
+def res(payload, vol=0, sig=b"\x12\x34", size=None):
+    n = len(payload) if size is None else size
+    return sig + bytes([vol]) + n.to_bytes(2, "little") + payload
+
+A, B = b"\xf0\x01\xff", b"\xf0\x02\xf2\x03\xff"
+VOL = res(A) + res(B)            # A at 0, B at 8
+ABSENT = b"\xff\xff\xff"
+# name: (PICDIR, VOL.0 or None for no file, [(number, payload)] or error)
+cases = {
+    "whole": (ent(0) + ent(8), VOL, [(0, A), (1, B)]),
+    "sparse": (ABSENT + ent(8) + ABSENT + ent(0), VOL, [(1, B), (3, A)]),
+    "allabsent": (ABSENT * 2, None, []),
+    "empty": (b"", None, []),
+    "duplicate": (ent(0) + ent(0), VOL, [(0, A), (1, A)]),
+    "dirshort": (ent(0) + b"\x00\x08", VOL,
+                 "g: PICDIR is 5 bytes, not a multiple of 3 (picture 1 is cut short)"),
+    "dirlong": (ent(0) * 257, VOL, "g: PICDIR has 257 entries, more than 256"),
+    "volume": (ent(0) + ent(8, vol=1), VOL,
+               "g: picture 1: in VOL.1; only VOL.0 is supported"),
+    "volumefirst": (ABSENT + ent(0, vol=15), VOL,
+                    "g: picture 1: in VOL.15; only VOL.0 is supported"),
+    "headvol": (ent(0), res(A, vol=2),
+                "g: picture 0: the header at 0x0 names VOL.2, not VOL.0"),
+    "signature": (ent(0) + ent(8), res(A) + res(B, sig=b"\x12\x35"),
+                  "g: picture 1: no 12 34 signature at 0x8 (found 12 35)"),
+    "headshort": (ent(0) + ent(8), VOL[:11],
+                  "g: picture 1: the header at 0x8 is cut short (VOL.0 is 11 bytes)"),
+    "pastend": (ent(0) + ent(64), VOL,
+                "g: picture 1: the header at 0x40 is cut short (VOL.0 is 18 bytes)"),
+    "payload": (ent(0) + ent(8), VOL[:-1],
+                "g: picture 1: the 5-byte payload at 0xD runs past the end of VOL.0 (17 bytes)"),
+    "size": (ent(0), res(A, size=4),
+             "g: picture 0: the 4-byte payload at 0x5 runs past the end of VOL.0 (8 bytes)"),
+}
+for name, (picdir, vol, want) in cases.items():
+    d = os.path.join(out, name, "g")
+    os.makedirs(d)
+    with open(os.path.join(d, "PICDIR"), "wb") as f:
+        f.write(picdir)
+    if vol is not None:
+        with open(os.path.join(d, "VOL.0"), "wb") as f:
+            f.write(vol)
+    try:
+        got = [(n, p) for _, n, p in qpri.extract(os.path.join(out, name), ("g",))]
+    except (OSError, qpri.QpriError) as e:
+        got = str(e)
+    print(("ok %s" if got == want else "FAIL %s: got %r, expected %r")
+          % ((name,) if got == want else (name, got, want)))
+PY
+while read -r ex_r ex_rest; do
+    case $ex_r in
+    ok) ok ;;
+    *) not_ok "extract: $ex_r $ex_rest" ;;
+    esac
+done < "$work/out"
+[ -s "$work/out" ] || not_ok "extract: no cases ran"
+
+# a sparse game keeps its PICDIR numbers in the manifest, and a bad one
+# stops scripts/qpri-manifest with the diagnostic
+mkdir -p "$work/sparse/a" "$work/sparse/b"
+cp "$work/ext/sparse/g/PICDIR" "$work/ext/sparse/g/VOL.0" "$work/sparse/a/"
+cp "$work/ext/whole/g/PICDIR" "$work/ext/whole/g/VOL.0" "$work/sparse/b/"
+cp "$work/base/README.md" "$work/sparse/"
+rm -f "$work/base.manifest"
+if qm_in sparse --write > "$work/out" 2>&1; then ok
+else not_ok "sparse: write failed"; sed 's/^/    /' "$work/out"; fi
+entry sparse "qpri0 [0-9a-f]* 5 a:1 b:1\$"
+entry sparse "qpri1 [0-9a-f]* 3 a:3 b:0\$"
+cp "$work/ext/volume/g/PICDIR" "$work/sparse/b/"
+rejects badvolume sparse "b: picture 1: in VOL.1; only VOL.0 is supported"
+cp "$work/first.manifest" "$work/base.manifest"
+
 # the real fixtures match the committed manifest, which --write would
 # not change
 if python3 -I "$qm" > "$work/out" 2>&1; then ok
