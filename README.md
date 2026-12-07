@@ -31,7 +31,7 @@ any code that was not written for this project.
 
 When saving is implemented (a later milestone), the environment
 variable `GRSAVE` will choose where saved games go: `%GRSAVE%\NAME`,
-`NAME` being the game directory's name, for example `D:\SAVES\ZORK123`
+`NAME` being the game directory's name, for example `D:\SAVES\GOLDRUSH`
 ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), "Save directory").
 
 The exit code is 0 on success; 1 for a bad option or operand, or when no

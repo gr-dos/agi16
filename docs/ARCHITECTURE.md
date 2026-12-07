@@ -229,9 +229,10 @@ message, and the harness then confirms the machine state was restored
 
 *Design only (issue #16). It is implemented with `save.game` and
 `restore.game`, in a later milestone (COVERAGE.md, "Save files"). The
-save format, slot names and game identity check come from that work and
-are established independently (LICENSE-PROVENANCE.md). This section
-decides only where save files go.*
+save format, slot names, game identity, temporary files and recovery
+come from that work and are established independently
+(LICENSE-PROVENANCE.md). This section decides where save files go, and
+what that work must guarantee about them.*
 
 `GRSAVE` is the convention shared by gr-dos programs (gr-dos/gr-dos#133).
 It names one directory that holds a subdirectory of saved games for each
@@ -242,70 +243,112 @@ calls, and needs no resident software.
 
 - **`GRSAVE` unset or empty** (after removing leading and trailing
   spaces): no change. Saving and restoring use the directory the save
-  implementation chooses without `GRSAVE`.
+  implementation chooses without `GRSAVE`, and nothing below applies.
 - **`GRSAVE` set:** the save directory is `%GRSAVE%\NAME`, where `NAME`
   is the last component of the resolved game directory. For example,
-  `GRSAVE=D:\SAVES` and the game in `C:\GAMES\ZORK123` give
-  `D:\SAVES\ZORK123`. `NAME` comes from the game directory, never from
+  `GRSAVE=D:\SAVES` and the game in `C:\GAMES\GOLDRUSH` give
+  `D:\SAVES\GOLDRUSH`. `NAME` comes from the game directory, never from
   where `agi16.exe` is.
 
-**Resolving the game directory.** At start-up, agi16 turns `DIR` (or the
-current directory, when there is no `DIR`) into a full path, once. The
-game directory does not change while the game runs, since agi16 never
-changes directory.
+**Resolving the game directory.** When `GRSAVE` is set, agi16 turns
+`DIR` (or the current directory, when there is no `DIR`) into a full
+path at start-up, once. The game directory does not change while the
+game runs, since agi16 never changes directory.
 
 1. The drive is the one `DIR` names, or else the current drive
    (INT 21h AH=19h).
-2. If `DIR` does not start with `\` or `/`, it is relative. Start from
-   that drive's current directory (AH=47h).
-3. Apply each component of `DIR`: `.` is dropped, and `..` removes one
-   component (never going above the root). `\` and `/` both separate.
-   Names are upper-cased.
+2. If `DIR` has no `\` or `/` after its drive, it is relative. Start
+   from *that drive's* current directory (AH=47h with that drive), which
+   need not be the current drive's.
+3. Normalize the result as below.
 
-So `agi16 ZORK123` run in `C:\GAMES`, `agi16` run in `C:\GAMES\ZORK123`,
-`agi16 ..\ZORK123` run in `C:\GAMES\KQ3`, and `agi16 C:ZORK123` with
-`C:\GAMES` current on C: all give `C:\GAMES\ZORK123`, and so
-`NAME` = `ZORK123`.
+For example, `agi16 GOLDRUSH` run in `C:\GAMES`, `agi16` run in
+`C:\GAMES\GOLDRUSH`, `agi16 ..\GOLDRUSH` run in `C:\GAMES\KQ3`, and
+`agi16 C:GOLDRUSH` run on D: with `C:\GAMES` current on C: all give
+`C:\GAMES\GOLDRUSH`, and so `NAME` = `GOLDRUSH`.
 
 This does not use TRUENAME (AH=60h): that call needs DOS 3, and it would
 follow `SUBST`, `JOIN` and network redirection to names the player
-never typed. `NAME` is always an existing directory's name, so it is a
-valid 8.3 name, extension included (`KQ3.V2` gives
+never typed. Resolving changes neither the current drive nor any
+drive's current directory.
+
+**Normalizing and validating a path.** The resolved game directory and
+the value of `GRSAVE` are treated alike:
+- `\` and `/` both separate, and are written as `\`.
+- Repeated separators count as one, and a trailing separator is dropped,
+  except in a root (`D:\`).
+- `.` components are dropped. A `..` component removes the one before
+  it. A `..` at the root is an error, not ignored, as DOS itself
+  refuses it.
+- The drive is one letter, `A` to `Z` in either case, written in upper
+  case. Whether the drive exists is found out only when saving or
+  restoring.
+- Each component is a DOS 8.3 name, written in upper case:
+  - one to eight characters, optionally a dot and one to three more;
+  - letters, digits and ``! # $ % & ' ( ) - @ ^ _ ` { } ~`` only, so no
+    wildcards (`*`, `?`), spaces, control characters or
+    `" + , . / : ; < = > [ \ ] |` inside a name;
+  - not a device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM4`,
+    `LPT1`-`LPT3`, `CLOCK$`), with or without an extension;
+  - not longer than 8.3. agi16 never truncates a name.
+
+`GRSAVE` must also be a full path: a drive, a colon and `\` (`D:\SAVES`,
+`D:\`). A relative path (`SAVES`, `D:SAVES`) and a UNC name
+(`\\SERVER\SAVES`) are refused. `NAME` is checked as part of the
+resolved game directory. A valid game directory therefore always gives
+a valid 8.3 `NAME`, extension included (`KQ3.V2` gives
 `D:\SAVES\KQ3.V2`).
 
-**The value of `GRSAVE`.** It must be a full path: a drive, a colon and
-a `\` (`D:\SAVES`, `D:\`). `/` is accepted as a separator and written as
-`\`, and a trailing separator is dropped (except in `D:\`). Not
-accepted:
-- a relative path (`SAVES`, `D:SAVES`), which would depend on a current
-  directory;
-- a UNC name (`\\SERVER\SAVES`).
+**Length.** The save directory, normalized, `NAME` included, is at most
+66 characters (`D:\SAVES\GOLDRUSH` is 17). A file's full path,
+`DIR\NAME.EXT`, then fits DOS's 80 bytes with its NUL (66 + 1 + 12 + 1).
+A path the player types in the save UI is checked the same way, against
+80 bytes for the whole file path. The implementation must confirm the
+limits of each DOS call it uses (AH=39h, 3Ch, 3Dh, 41h, 4Eh, 56h), not
+take the buffer size alone as proof.
 
 ### Errors
 
 Every problem that can be found without touching the disk is reported at
 start-up. agi16 exits with status 1 before the game runs, rather than
 letting the player find out at the first save:
-- `GRSAVE` is not a full path;
-- the game is in the root of a drive (`C:\`), so there is no `NAME`.
-  agi16 does not make up a shared directory such as `%GRSAVE%\ROOT`.
-  The message says to move the game into a directory, or to clear
-  `GRSAVE` (`SET GRSAVE=`).
-- the save directory is longer than 66 characters. A file's full path,
-  `DIR\NAME.EXT`, must then fit in DOS's 80 bytes with its NUL.
+- `GRSAVE` is not a valid full path (above);
+- the resolved game directory is not valid (above), including a `..` at
+  the root;
+- the save directory is longer than 66 characters;
+- the game is in the root of a drive (`C:\`, or `A:\` on a game's
+  original floppy). Then there is no `NAME`, and agi16 does not make up a
+  shared directory such as `%GRSAVE%\ROOT`. The message tells the player
+  what to do:
+
+      agi16: the game directory is a drive root (A:\); GRSAVE needs a
+      named game directory. Clear GRSAVE (SET GRSAVE=) to play from the
+      root, or move the game into a directory.
+
+  agi16 does not try to tell whether the drive is a floppy.
 
 Problems that only the disk can show (a missing drive, a full or
-write-protected disk, a component that is a file) are reported when
-saving or restoring. The save UI shows the error, and nothing is
-written. agi16 never quietly saves somewhere else, the game directory
-included. Critical errors follow HARDWARE.md, "Critical errors".
+write-protected disk, a component that is a file, a failed write) are
+reported when saving or restoring. The save UI shows the error. agi16
+never quietly saves somewhere else, the game directory included.
+Critical errors follow HARDWARE.md, "Critical errors".
 
 ### Saving and restoring
 
-- **Saving** creates whatever is missing, one component at a time from
-  the root down (`D:\SAVES`, then `D:\SAVES\ZORK123`). It looks for each
-  component with find-first (AH=4Eh, directory attribute) and creates it
-  with AH=39h. A component that exists as a file is an error.
+- **Creating directories:** saving creates whatever is missing, one
+  component at a time from the root down (`D:\SAVES`, then
+  `D:\SAVES\GOLDRUSH`), with AH=39h. To look for a component it uses
+  find-first (AH=4Eh), which writes into the DTA. agi16 therefore:
+  - sets a DTA of its own (AH=1Ah), after getting the previous one
+    (AH=2Fh), and puts that back on every path, errors included;
+  - checks that the entry found has the directory attribute (10h). The
+    search attribute also matches ordinary files, so a component that
+    exists as a file is an error.
+  - makes these calls through `dosio`, like every other file call,
+    checking for critical errors after each.
+
+  Directories created before a later failure may stay. They are empty
+  and harmless.
 - **Restoring** creates nothing. A missing save directory means no saved
   games, the same as an empty one.
 - **The save UI** offers the save directory as its default when
@@ -314,35 +357,76 @@ included. Critical errors follow HARDWARE.md, "Critical errors".
   the player's override and is used as typed, relative to the current
   directory, not under `GRSAVE`. Restoring resolves names the same way,
   so a game saved under one setting can be restored under the same one.
-- **What does not change:** the save format, the slot file names and
-  the game identity check. Only the directory differs.
+- **What does not change:** the save format and the slot file names.
+  Only the directory differs.
 
-Two games whose directories share a `NAME` (`C:\GAMES\KQ3` and
-`D:\OLD\KQ3`) share a save directory. That is part of the convention:
-moving the games root keeps the saves. The slot names and the game
-identity check keep their saves apart. `--info` will show the resolved
-save directory, or say that `GRSAVE` is not set, so a setting can be
-checked without starting a game.
+**What the save implementation must guarantee.** It chooses how; DOS
+offers no atomic replace, and none is promised against a crash or a
+power cut.
+- *No incomplete save looks valid.* A save is written to a temporary
+  file in the save directory first, and becomes the slot's file only
+  once it is complete. A partial file is never offered by restore.
+- *A failed save keeps the old one.* When writing a replacement fails
+  in the ordinary way (disk full, a write error, a critical error
+  failed), the slot's previous valid save is left as it was. The
+  temporary file is deleted, best effort. The player sees the error.
+- *A save belonging to another game is not replaced.* Two games whose
+  directories share a `NAME` (`C:\GAMES\KQ3` and `D:\OLD\KQ3`) share a
+  save directory. That is part of the convention, since moving the
+  games root keeps the saves. But they may then use the same slot
+  names. Before replacing a slot's file, the save checks the game
+  identity recorded in it. If it is another game's, the save is refused
+  with an error, and that file is kept as it was. Restoring checks the
+  identity too.
+- *Recovery after a crash* between the steps of a replacement (for
+  example, a leftover temporary file) is designed with the save format.
+
+`--info` will show the resolved save directory, or say that `GRSAVE` is
+not set, so a setting can be checked without starting a game.
 
 ### Tests (with the save implementation)
 
 Each case runs under DOSBox-X, on the minimum machine (DOS 2.11) as well:
-- `GRSAVE` unset, empty and only spaces: the behaviour without it;
-- a save directory that exists, one missing, and one missing two levels
-  down: all created on save, none on restore;
-- the game directory given as relative, with `..`, with a drive and no
-  path (`C:ZORK123`), and not given (run from inside it): the same
-  `NAME`;
-- the games root moved: saves are still found;
-- two game directories: separate save directories, each with a
-  save/restore round trip;
-- a player override with a drive or a path: used as typed;
-- refused at start-up with status 1: a relative or UNC `GRSAVE`, a game
-  in a drive root, and a path that is too long;
-- failures when saving, reported with nothing written and no fallback: a
-  component that is a file, a full or write-protected disk, and a
-  missing drive;
-- the save format and slot names, the same with and without `GRSAVE`.
+- **`GRSAVE` unset, empty or only spaces:** the behaviour without it.
+- **Existing and missing directories:** a save directory that exists,
+  one missing, and one missing two levels down. All are created on save,
+  none on restore.
+- **Ways of naming the game directory:** relative, with `..`, with a
+  drive and no path (`C:GOLDRUSH`), and not given (run from inside it).
+  All give the same `NAME`.
+- **Another drive's current directory:** D: current, `C:\GAMES` current
+  on C:, operand `C:KQ3`, `GRSAVE=D:\SAVES`: the save directory is
+  `D:\SAVES\KQ3`. Afterwards the current drive and both drives' current
+  directories are unchanged.
+- **Moving the games root:** saves are still found.
+- **Two games:** two game directories give separate save directories,
+  each with a save/restore round trip.
+- **Same `NAME`, different games:** two games with different identities
+  in directories with the same name, saving to the same slot name. The
+  second save is refused, and the first game's file is unchanged.
+- **Overrides:** a name with a drive or a path, used as typed. One whose
+  full path is over 80 bytes is refused.
+- **Normalizing (accepted):** `D:/SAVES`, `D:\SAVES\`, `D:\\SAVES`,
+  `D:\SAVES\.\X\..`, and lower case. Each gives `D:\SAVES`.
+- **Refused at start-up with status 1:**
+  - a relative or UNC `GRSAVE`, a bad drive letter, and a wildcard,
+    space or other invalid character;
+  - a device name (`D:\NUL`, `D:\CON.TXT`), a component over 8.3, and a
+    `..` at the root, in `GRSAVE` and in `DIR`;
+  - a game in a drive root, with the message above;
+  - length: a normalized save directory of exactly 66 characters is
+    accepted, and 67 refused, with a trailing separator in `GRSAVE` not
+    counted.
+- **Failures when saving:** a component that is a file, a missing drive,
+  and a write-protected disk. Each is reported, with no fallback.
+- **Failed writes:** a disk that fills during a new save and during the
+  replacement of an existing valid save. No partial file is offered by
+  restore, the previous save restores as before, and no temporary file
+  is left.
+- **The DTA:** the machine-state harness shows the DTA unchanged after a
+  save, a restore and a failed save.
+- **The format:** the save format and slot names are the same with and
+  without `GRSAVE`.
 
 ## Build and repository
 
