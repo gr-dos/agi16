@@ -184,6 +184,11 @@ def dump_objects(path):
     """A dump's objects: a list of {field: value}, from OBJS (an empty
     list if there is none). x and y are signed."""
     cycle, s = read_dump(path)
+    return parse_objects(path, s)
+
+
+def parse_objects(path, s):
+    """dump_objects for a record's sections, {tag: bytes}."""
     data = s.get("OBJS", b"")
     if len(data) % 16 != 0:
         raise MapError("%s: section 'OBJS' has %d bytes, not a multiple "
@@ -194,6 +199,9 @@ def dump_objects(path):
         if r[0] != i // 16:
             raise MapError("%s: object record %d is numbered %d"
                            % (path, i // 16, r[0]))
+        if r[15] != 0:
+            raise MapError("%s: object record %d: byte 15 is %d, not 0"
+                           % (path, i // 16, r[15]))
         o = {k: r[n] for k, n in OBJ_FIELDS.items()}
         o["x"] = int.from_bytes(r[4:6], "little", signed=True)
         o["y"] = int.from_bytes(r[6:8], "little", signed=True)
@@ -206,12 +214,20 @@ def dump_sound(path):
     note 0xFFFF for none; age, the ticks between the cycle's start and
     the sample), or None if it has none."""
     cycle, s = read_dump(path)
+    return parse_sound(path, s)
+
+
+def parse_sound(path, s):
+    """dump_sound for a record's sections, {tag: bytes}."""
     data = s.get("SND ")
     if data is None:
         return None
     if len(data) != 8:
         raise MapError("%s: section 'SND ' has %d bytes, not 8"
                        % (path, len(data)))
+    if data[5] != 0:
+        raise MapError("%s: section 'SND ': byte 5 is %d, not 0"
+                       % (path, data[5]))
     return {"num": int.from_bytes(data[0:2], "little"),
             "note": int.from_bytes(data[2:4], "little"),
             "speaker": data[4],

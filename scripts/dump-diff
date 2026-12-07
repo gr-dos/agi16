@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Compare two agi16 logical dumps section by section, or draw a dump's
+planes as PNG files.
+
+usage: scripts/dump-diff [--ignore ITEMS] [--max N] [--png PREFIX] A B
+       scripts/dump-diff --png PREFIX A
+
+A and B are files written by agi16's /dump (docs/ARCHITECTURE.md,
+"Logical dumps"). A file of several records names one as
+scripts/check-dump does: PATH@N, PATH@N:K, PATH@N+ or PATH@+.
+
+Prints each difference as A's value -> B's value, by name:
+
+    cycle: 3 -> 5
+    vis y 20, x 10-39: 15 -> 4       a run of pixels in one row
+    pri: 30 pixels differ, x 10-39, y 20-20
+    v12: 0 -> 5
+    f15: clear -> set
+    o0.x: 20 -> 21                   object 0's field (scripts/check-dump)
+    o3: only in B
+    snd.num: none -> 1
+    section XTRA: 3 bytes -> 4 bytes  a section this tool does not know
+
+A plane's runs are listed in row order, at most N of them per plane
+(--max, default 20), after a summary line with the count of pixels and
+the rectangle they lie in. --ignore takes a comma-separated list of
+cycle, vis, pri, vars, flags, objs, snd, or one field: oN.FIELD,
+objs.FIELD (that field of every object), snd.FIELD; snd.age, which
+depends on time, is the usual one to ignore.
+
+--png PREFIX writes PREFIX-a-vis.png and PREFIX-a-pri.png (the priority
+plane in the same colours, as show.pri.screen shows it), the same for B,
+PREFIX-diff-vis.png and PREFIX-diff-pri.png, B's plane with the pixels
+that are the same as A's dimmed, and PREFIX-mask-vis.png and
+PREFIX-mask-pri.png, white where the planes differ and black where they
+do not (in the diff, a pixel changed to black looks unchanged; in the
+mask it does not). Each AGI pixel is drawn 2 wide and 1 high, then
+scaled by --scale (default 2, at most 16).
+
+Both records are read and validated whole, OBJS and SND included,
+whatever --ignore leaves out, and with one dump too. Exits 0 if the
+dumps are the same (apart from what is ignored), 1 if they differ, 2 on
+bad arguments or a bad dump.
+
+This is a host-side test tool. It is not part of agi16.exe.
+"""
+
+import os
+import struct
+import sys
+import zlib
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import picmap  # noqa: E402
+
+W, H = picmap.W, picmap.H
+SECTIONS = ("cycle", "vis", "pri", "vars", "flags", "objs", "snd")
+OBJ_NAMES = ("view", "loop", "cel", "x", "y", "pri", "dir", "motion",
+             "step", "steptime", "cycletime", "flags")
+OBJ_FLAGS = ("animated", "drawn", "updating", "cycling")
+SND_NAMES = ("num", "note", "speaker", "age")
+KNOWN = ("VIS ", "PRI ", "VARS", "FLAG", "OBJS", "SND ")
+MAX_SCALE = 16
+
+# The 16 EGA colours (the BIOS default palette)
+EGA = [(0x00, 0x00, 0x00), (0x00, 0x00, 0xAA), (0x00, 0xAA, 0x00),
+       (0x00, 0xAA, 0xAA), (0xAA, 0x00, 0x00), (0xAA, 0x00, 0xAA),
+       (0xAA, 0x55, 0x00), (0xAA, 0xAA, 0xAA), (0x55, 0x55, 0x55),
+       (0x55, 0x55, 0xFF), (0x55, 0xFF, 0x55), (0x55, 0xFF, 0xFF),
+       (0xFF, 0x55, 0x55), (0xFF, 0x55, 0xFF), (0xFF, 0xFF, 0x55),
+       (0xFF, 0xFF, 0xFF)]
+
+
+class Usage(Exception):
+    pass
+
+
+def ignored(ignore, item, field=None, obj=None):
+    if item in ignore:
+        return True
+    if field is not None:
+        if "%s.%s" % (item, field) in ignore:
+            return True
+        if obj is not None and "o%d.%s" % (obj, field) in ignore:
+            return True
+    return False
+
+
+def plane_diff(name, a, b, limit):
+    """Lines for the pixels of plane name that differ: a summary, then
+    up to limit runs of equal changes within a row."""
+    runs = []
+    count = 0
+    x0 = y0 = W + H
+    x1 = y1 = -1
+    for y in range(H):
+        row_a = a[y * W:(y + 1) * W]
+        row_b = b[y * W:(y + 1) * W]
+        if row_a == row_b:
+            continue
+        x = 0
+        while x < W:
+            if row_a[x] == row_b[x]:
+                x += 1
+                continue
+            start, pair = x, (row_a[x], row_b[x])
+            while x < W and (row_a[x], row_b[x]) == pair:
+                x += 1
+            count += x - start
+            x0, x1 = min(x0, start), max(x1, x - 1)
+            y0, y1 = min(y0, y), max(y1, y)
+            runs.append((y, start, x - 1, pair))
+    if not count:
+        return []
+    out = ["%s: %d pixel%s differ%s, x %d-%d, y %d-%d"
+           % (name, count, "" if count == 1 else "s",
+              "s" if count == 1 else "", x0, x1, y0, y1)]
+    for y, s, e, (va, vb) in runs[:limit]:
+        xs = "%d" % s if s == e else "%d-%d" % (s, e)
+        out.append("%s y %d, x %s: %d -> %d" % (name, y, xs, va, vb))
+    if len(runs) > limit:
+        out.append("%s: %d more runs" % (name, len(runs) - limit))
+    return out
+
+
+def flag_names(v):
+    names = [n for i, n in enumerate(OBJ_FLAGS) if v >> i & 1]
+    return "%d (%s)" % (v, " ".join(names) if names else "none")
+
+
+def none16(v):
+    return "none" if v == 0xFFFF else "%d" % v
+
+
+def load(name):
+    """A record, (cycle, sections, objects, sound), read and validated
+    whole, its optional OBJS and SND sections included, whatever is
+    later ignored or drawn (picmap.MapError if it is malformed)."""
+    path = name.rsplit("@", 1)[0]
+    cycle, s = picmap.read_dump(name)
+    return (cycle, s, picmap.parse_objects(path, s),
+            picmap.parse_sound(path, s))
+
+
+def diff(ra, rb, ignore, limit):
+    """The lines describing every difference between records ra and rb
+    (load)."""
+    (ca, sa, oa, da), (cb, sb, ob, db) = ra, rb
+    out = []
+    if ca != cb and not ignored(ignore, "cycle"):
+        out.append("cycle: %d -> %d" % (ca, cb))
+    for tag, name in (("VIS ", "vis"), ("PRI ", "pri")):
+        if not ignored(ignore, name):
+            out += plane_diff(name, sa[tag], sb[tag], limit)
+    if not ignored(ignore, "vars"):
+        for n in range(256):
+            if sa["VARS"][n] != sb["VARS"][n]:
+                out.append("v%d: %d -> %d" % (n, sa["VARS"][n],
+                                               sb["VARS"][n]))
+    if not ignored(ignore, "flags"):
+        for n in range(256):
+            fa = sa["FLAG"][n // 8] >> (n % 8) & 1
+            fb = sb["FLAG"][n // 8] >> (n % 8) & 1
+            if fa != fb:
+                out.append("f%d: %s -> %s" % (n, ("clear", "set")[fa],
+                                               ("clear", "set")[fb]))
+    if not ignored(ignore, "objs"):
+        for i in range(max(len(oa), len(ob))):
+            if i >= len(oa) or i >= len(ob):
+                out.append("o%d: only in %s" % (i, "B" if i >= len(oa)
+                                                 else "A"))
+                continue
+            for f in OBJ_NAMES:
+                va, vb = oa[i][f], ob[i][f]
+                if va != vb and not ignored(ignore, "objs", f, i):
+                    if f == "flags":
+                        va, vb = flag_names(va), flag_names(vb)
+                    out.append("o%d.%s: %s -> %s" % (i, f, va, vb))
+    if not ignored(ignore, "snd"):
+        if (da is None) != (db is None):
+            out.append("snd: only in %s" % ("A" if db is None else "B"))
+        elif da is not None:
+            for f in SND_NAMES:
+                va, vb = da[f], db[f]
+                if va != vb and not ignored(ignore, "snd", f):
+                    if f in ("num", "note"):
+                        va, vb = none16(va), none16(vb)
+                    out.append("snd.%s: %s -> %s" % (f, va, vb))
+    for tag in sorted(set(sa) | set(sb)):
+        if tag in KNOWN:
+            continue
+        if tag not in sa or tag not in sb:
+            out.append("section %s: only in %s"
+                       % (tag.strip(), "A" if tag in sa else "B"))
+        elif sa[tag] != sb[tag]:
+            out.append("section %s: %d bytes -> %d bytes%s"
+                       % (tag.strip(), len(sa[tag]), len(sb[tag]),
+                          ", different contents"
+                          if len(sa[tag]) == len(sb[tag]) else ""))
+    return out
+
+
+def png(path, rows, scale):
+    """Write rows of (r, g, b) as an 8-bit RGB PNG, each pixel 2*scale
+    wide and scale high."""
+    lines = []
+    for row in rows:
+        line = b"".join(bytes(c) * (2 * scale) for c in row)
+        lines += [b"\0" + line] * scale
+    width, height = len(rows[0]) * 2 * scale, len(rows) * scale
+
+    def chunk(kind, data):
+        c = kind + data
+        return (struct.pack(">I", len(data)) + c
+                + struct.pack(">I", zlib.crc32(c) & 0xFFFFFFFF))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n"
+                + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height,
+                                             8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(b"".join(lines), 9))
+                + chunk(b"IEND", b""))
+
+
+WHITE, BLACK = (0xFF, 0xFF, 0xFF), (0, 0, 0)
+
+
+def colour(v):
+    return EGA[v & 0x0F]
+
+
+def dim(c):
+    return tuple(x // 4 for x in c)
+
+
+def write_pngs(prefix, label, s, scale, other=None):
+    for tag, name in (("VIS ", "vis"), ("PRI ", "pri")):
+        p = s[tag]
+        rows = [[colour(p[y * W + x]) for x in range(W)] for y in range(H)]
+        png("%s-%s-%s.png" % (prefix, label, name), rows, scale)
+        if other is not None:
+            q = other[tag]
+            rows = [[colour(p[y * W + x]) if p[y * W + x] != q[y * W + x]
+                     else dim(colour(p[y * W + x])) for x in range(W)]
+                    for y in range(H)]
+            png("%s-diff-%s.png" % (prefix, name), rows, scale)
+            rows = [[WHITE if p[y * W + x] != q[y * W + x] else BLACK
+                     for x in range(W)] for y in range(H)]
+            png("%s-mask-%s.png" % (prefix, name), rows, scale)
+
+
+def parse_args(args):
+    opts = {"ignore": set(), "max": 20, "png": None, "scale": 2}
+    files = []
+    while args:
+        a = args.pop(0)
+        if a in ("--ignore", "--max", "--png", "--scale"):
+            if not args:
+                raise Usage("%s needs a value" % a)
+            v = args.pop(0)
+            if a == "--ignore":
+                for item in v.split(","):
+                    base = item.split(".", 1)[0]
+                    ok = (item in SECTIONS
+                          or (base in ("objs",) and "." in item
+                              and item.split(".", 1)[1] in OBJ_NAMES)
+                          or (base == "snd" and "." in item
+                              and item.split(".", 1)[1] in SND_NAMES)
+                          or (base[:1] == "o" and base[1:].isdigit()
+                              and "." in item
+                              and item.split(".", 1)[1] in OBJ_NAMES))
+                    if not ok:
+                        raise Usage("--ignore: unknown item %r" % item)
+                    opts["ignore"].add(item)
+            elif a == "--png":
+                opts["png"] = v
+            else:
+                if not v.isdigit() or int(v) < 1:
+                    raise Usage("%s: %r is not a positive number" % (a, v))
+                if a == "--scale" and int(v) > MAX_SCALE:
+                    raise Usage("--scale: %s is more than %d" % (v, MAX_SCALE))
+                opts[a[2:]] = int(v)
+        elif a.startswith("--"):
+            raise Usage("unknown option %s" % a)
+        else:
+            files.append(a)
+    if len(files) == 1 and opts["png"] is None:
+        raise Usage("one dump needs --png")
+    if len(files) not in (1, 2):
+        raise Usage("expected one or two dumps")
+    return opts, files
+
+
+def main():
+    try:
+        opts, files = parse_args(sys.argv[1:])
+    except Usage as e:
+        sys.stderr.write("dump-diff: %s\n%s\n"
+                         % (e, __doc__.split("\n\n")[1]))
+        return 2
+    try:
+        recs = [load(f) for f in files]
+        if len(recs) == 1:
+            write_pngs(opts["png"], "a", recs[0][1], opts["scale"])
+            return 0
+        out = diff(recs[0], recs[1], opts["ignore"], opts["max"])
+        if opts["png"] is not None:
+            write_pngs(opts["png"], "a", recs[0][1], opts["scale"])
+            write_pngs(opts["png"], "b", recs[1][1], opts["scale"],
+                       recs[0][1])
+    except (OSError, picmap.MapError) as e:
+        sys.stderr.write("dump-diff: %s\n" % e)
+        return 2
+    print("A: %s (cycle %d)" % (files[0], recs[0][0]))
+    print("B: %s (cycle %d)" % (files[1], recs[1][0]))
+    for line in out:
+        print(line)
+    if not out:
+        print("no differences")
+    return 1 if out else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

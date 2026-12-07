@@ -135,12 +135,13 @@ ARCHITECTURE.md, "Test design".
       reference.
 - [x] `tests/dos/state.exe`, and before-and-after state checks in
       `tests/run.sh`.
-- [ ] `debug`: `/keys`, `/cycles`, `/dump`, `/capture`, `/fast`,
+- [x] `debug`: `/keys`, `/cycles`, `/dump`, `/capture`, `/fast`,
       `/nogfx`; the dump format document; `scripts/dump-diff`.
-      *`/cycles`, `/capture`, `/fast`, `/nogfx` and `/keys` are in;
-      `/dump` writes format 1's plane, variable, flag and object
-      sections, a record at each key script `dump` line;
-      `scripts/dump-diff` is still to come.*
+      *`/dump` writes format 1's plane, variable, flag, object and
+      sound sections, a record at each key script `dump` line and at
+      the end; the format is in ARCHITECTURE.md, "Logical dumps".
+      `scripts/dump-diff` compares two records by name and draws their
+      planes as PNG files (`tests/host/dumpdiff.sh`).*
 - [ ] `main`: exit statuses, and `machine_restore()` with the
       installation bitmask and INT 23h. *The statuses, the bitmask and
       the Ctrl-Break handler are in; each module adds its restore step
