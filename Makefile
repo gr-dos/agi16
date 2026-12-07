@@ -93,7 +93,8 @@ FIXTURES := hello room ego world
 
 # It also checks that src/cmdtab.c is what scripts/gen-cmdtab makes of
 # docs/COVERAGE.md, that bad command tables are rejected
-# (tests/host/tables.sh), that tests/expect/qpri/MANIFEST still names the
+# (tests/host/tables.sh), that scripts/dump-diff reports differences by
+# name (tests/host/dumpdiff.sh), that tests/expect/qpri/MANIFEST still names the
 # fixture pictures behind the qpri games (scripts/qpri-manifest,
 # tests/host/qpri.sh), and that only src/dosio.c does file I/O, so that every DOS
 # file call is checked for critical errors (docs/HARDWARE.md).
@@ -106,6 +107,7 @@ check:
 	  || { echo "src/cmdtab.c is out of date: make cmdtab" >&2; exit 1; }
 	sh tests/host/tables.sh
 	sh tests/host/dumps.sh
+	sh tests/host/dumpdiff.sh
 	sh tests/host/harness.sh
 	python3 -I scripts/qpri-manifest
 	sh tests/host/qpri.sh

@@ -184,6 +184,11 @@ def dump_objects(path):
     """A dump's objects: a list of {field: value}, from OBJS (an empty
     list if there is none). x and y are signed."""
     cycle, s = read_dump(path)
+    return parse_objects(path, s)
+
+
+def parse_objects(path, s):
+    """dump_objects for a record's sections, {tag: bytes}."""
     data = s.get("OBJS", b"")
     if len(data) % 16 != 0:
         raise MapError("%s: section 'OBJS' has %d bytes, not a multiple "
@@ -206,6 +211,11 @@ def dump_sound(path):
     note 0xFFFF for none; age, the ticks between the cycle's start and
     the sample), or None if it has none."""
     cycle, s = read_dump(path)
+    return parse_sound(path, s)
+
+
+def parse_sound(path, s):
+    """dump_sound for a record's sections, {tag: bytes}."""
     data = s.get("SND ")
     if data is None:
         return None

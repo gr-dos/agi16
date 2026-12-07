@@ -137,6 +137,9 @@ There are two differences:
   windows against a model built from their text
 - `scripts/check-dump`, `scripts/picmap.py`: read dumps strictly, and
   compare a dump's planes with a hand-authored map, or its state
+- `scripts/dump-diff`: compares two dumps section by section, reporting
+  pixels, variables, flags and object fields by name, and draws their
+  planes as PNG files; checked by `tests/host/dumpdiff.sh`
 - `scripts/check-fill`: predicts the fill test pictures with a
   pixel-by-pixel search of its own
 - `tests/host/dumps.sh`: bad dumps the reader must reject, and records picked from files of several

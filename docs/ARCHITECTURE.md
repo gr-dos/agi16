@@ -391,8 +391,17 @@ turning corridors.
 
 A host script (`scripts/dump-diff`) compares two dumps section by
 section. Where they differ it reports coordinates or field names, not
-offsets. It can also render the planes as PNG files for people to look
-at.
+offsets: the cycle; each plane's count of differing pixels, the
+rectangle they lie in, and the runs of equal changes row by row
+(`vis y 20, x 10-39: 0 -> 15`); variables and flags by number; object
+fields by the names `scripts/check-dump` uses (`o0.x: 20 -> 21`, the
+flags with their bit names); the sound fields; and any section it does
+not know, by tag. `--ignore` leaves out sections or single fields
+(`snd.age`, which depends on time, is the usual one). It exits 0 if the
+dumps are the same, 1 if they differ and 2 on bad input. It also
+renders the planes as PNG files for people to look at (`--png`), in
+the EGA colours, with a third image of each plane that dims the pixels
+the two dumps share (`tests/host/dumpdiff.sh`, run by `make check`).
 
 **Intermediate states:** scenario key scripts put `dump` lines at
 several cycles, for example every 2 cycles while ego walks, so that the
