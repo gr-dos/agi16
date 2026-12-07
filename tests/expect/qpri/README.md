@@ -8,6 +8,18 @@ locally, shows the picture's priority plane as the oracle for agi16's
 in `MANIFEST` once under agi16, as step 1000+N for `qpriN`
 (`scripts/qpri-manifest --cases`).
 
+The pictures are read from each game's PICDIR and VOL.0
+(`qpri.extract` in `scripts/qpri.py`). Absent entries (`FF FF FF`) are
+skipped, and the other pictures keep their PICDIR numbers. Only VOL.0 is
+read. Anything else stops the check, and `scripts/make-fixtures`, with a
+message naming the game and the picture:
+- a PICDIR that is not whole 3-byte entries, or has more than 256;
+- an entry in another volume;
+- a header that is cut short, lacks the `12 34` signature, or names
+  another volume;
+- a payload that runs past the end of VOL.0;
+- a VOL.0 that cannot be read, once a picture is present.
+
 The names `qpri0`, `qpri1`, ... are conveniences. A picture's identity
 is the SHA-256 of its exact payload, the bytes after its 5-byte VOL.0
 header. It does not depend on the order in which the pictures are found.
@@ -92,6 +104,10 @@ To accept the change, in this order:
 - duplicate payloads, deterministic output, and the order the games are
   read in;
 - payloads moved within VOL.0;
+- extraction: sparse and full (256-entry) directories and offsets up to
+  0xFFFFF, accepted; truncated directories, headers and payloads, bad
+  signatures, other volumes and a missing VOL.0, each refused with its
+  diagnostic;
 - reordered, changed, missing and added pictures, and a different
   revision;
 - names never given twice across successive rewrites;

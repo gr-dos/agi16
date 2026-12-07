@@ -36,26 +36,66 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
+HEADER = b"\x12\x34"
+MAX_ENTRIES = 256
+
+
 def extract(fixtures=FIXTURES, games=GAMES):
     """Every picture of the games, in discovery order: a list of
-    (game, PICDIR number, payload)."""
+    (game, PICDIR number, payload). Absent entries (FF FF FF) are
+    skipped. Anything else that is not a whole picture in VOL.0 is a
+    QpriError naming the game and the picture: a PICDIR that is not
+    whole entries, or has more than 256; an entry in another volume
+    (only VOL.0 is read); a header cut short, without the 12 34
+    signature, or naming another volume; a payload that runs past the
+    end of VOL.0; a VOL.0 that cannot be read. VOL.0 is read only once a
+    picture is present."""
     pics = []
     for game in games:
         with open(os.path.join(fixtures, game, "PICDIR"), "rb") as f:
             picdir = f.read()
-        with open(os.path.join(fixtures, game, "VOL.0"), "rb") as f:
-            vol = f.read()
+        if len(picdir) % 3:
+            raise QpriError("%s: PICDIR is %d bytes, not a multiple of 3 "
+                            "(picture %d is cut short)"
+                            % (game, len(picdir), len(picdir) // 3))
+        if len(picdir) // 3 > MAX_ENTRIES:
+            raise QpriError("%s: PICDIR has %d entries, more than %d"
+                            % (game, len(picdir) // 3, MAX_ENTRIES))
+        vol = None
         for i in range(0, len(picdir), 3):
+            num = i // 3
+            where = "%s: picture %d" % (game, num)
             b0, b1, b2 = picdir[i:i + 3]
+            if (b0, b1, b2) == (0xFF, 0xFF, 0xFF):
+                continue
             if b0 >> 4 != 0:
-                raise QpriError("%s: picture %d is outside VOL.0"
-                                % (game, i // 3))
+                raise QpriError("%s: in VOL.%d; only VOL.0 is supported"
+                                % (where, b0 >> 4))
+            if vol is None:
+                try:
+                    with open(os.path.join(fixtures, game, "VOL.0"),
+                              "rb") as f:
+                        vol = f.read()
+                except OSError as e:
+                    raise QpriError("%s: cannot read VOL.0: %s"
+                                    % (where, e.strerror or e))
             off = (b0 & 0x0F) << 16 | b1 << 8 | b2
-            if vol[off:off + 3] != b"\x12\x34\x00":
-                raise QpriError("%s: picture %d: no VOL.0 header at 0x%X"
-                                % (game, i // 3, off))
-            n = int.from_bytes(vol[off + 3:off + 5], "little")
-            pics.append((game, i // 3, vol[off + 5:off + 5 + n]))
+            head = vol[off:off + 5]
+            if len(head) < 5:
+                raise QpriError("%s: the header at 0x%X is cut short "
+                                "(VOL.0 is %d bytes)" % (where, off, len(vol)))
+            if head[:2] != HEADER:
+                raise QpriError("%s: no 12 34 signature at 0x%X (found "
+                                "%02X %02X)" % (where, off, head[0], head[1]))
+            if head[2] != 0:
+                raise QpriError("%s: the header at 0x%X names VOL.%d, not "
+                                "VOL.0" % (where, off, head[2]))
+            n = int.from_bytes(head[3:5], "little")
+            if off + 5 + n > len(vol):
+                raise QpriError("%s: the %d-byte payload at 0x%X runs past "
+                                "the end of VOL.0 (%d bytes)"
+                                % (where, n, off + 5, len(vol)))
+            pics.append((game, num, vol[off + 5:off + 5 + n]))
     return pics
 
 
