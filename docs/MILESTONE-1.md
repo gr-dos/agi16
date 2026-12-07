@@ -203,7 +203,9 @@ ARCHITECTURE.md, "Test design".
       `tests/expect/pics/pctrl.map`) and `show.pri.screen`: the `pr`
       games show each hand-written picture's priority screen, checked
       against its map (steps 245-257), and `qpri0`-`qpri2` the Questive
-      pictures', for local 2.936 captures. The last malformed cases
+      pictures', for local 2.936 captures. `prhide` shows it over a
+      picture drawn but not shown (step 263), and `prkeys` checks that
+      its key reaches no controller, v19 or ego (steps 264-269). The last malformed cases
       (steps 258-262) load a picture, view or sound the game lacks, or
       whose entry is `FF FF FF`, and map controller 50.*
 - [ ] Oracles: approved expected planes and captures, with the oracle

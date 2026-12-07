@@ -116,7 +116,9 @@ There are two differences:
 - `scripts/fetch-libc16`, `scripts/fetch-jwasm`, `patches/jwasm/`: the
   pinned toolchain
 - `VERSION`: the version, compiled in and printed by `--version`
-- `tests/run.sh`: the test suite, run under DOSBox-X by `make test`
+- `tests/run.sh`: the test suite, run under DOSBox-X by `make test`;
+  `tests/checks.sh`: its check helpers, which `tests/host/harness.sh`
+  checks (`make check`)
 - `tests/dos/state.c`, `tests/dos/stateio.asm`: the machine-state
   harness, a DOS program the suite runs before and after each step
 - `tests/fixtures/`: the pinned Questive games, with their provenance,

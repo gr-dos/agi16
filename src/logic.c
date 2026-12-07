@@ -753,11 +753,23 @@ static int run(unsigned num, unsigned depth)
             /* The priority screen until a key is pressed (the AGI
                Specs), then the picture again; with no display, nothing.
                Its keys reach neither v19 nor the controllers (to be
-               confirmed against 2.936). */
+               confirmed against 2.936). The priority shown is the
+               buffer's, that of the last picture drawn. If that picture
+               has not been shown, the screen it replaces is kept and
+               put back, so that the picture stays unseen until show.pic
+               (ARCHITECTURE.md, "Picture changes"; agi16's policy until
+               2.936's is observed). */
             if (with_video) {
+                int unshown = !obj_pic_shown;
+
+                if (unshown)
+                    gfx_keep();
                 gfx_show_priority(1);
                 input_wait_key();
-                gfx_show_priority(0);
+                if (unshown)
+                    gfx_put_kept();
+                else
+                    gfx_show_priority(0);
             }
             break;
         case A_LOAD_VIEW:
