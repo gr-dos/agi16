@@ -41,14 +41,19 @@ def record(cycle=3, vis=None, pri=None, vars_=None, flags=None,
     flags = flags if flags is not None else bytearray(32)
     objs = objs if objs is not None else [obj(0, 20, 100, 3),
                                           obj(1, -5, 50, 3)]
-    num, note, speaker, age = snd
-    s = (num.to_bytes(2, "little") + note.to_bytes(2, "little")
-         + bytes([speaker, 0]) + age.to_bytes(2, "little"))
+    # objs and snd: raw bytes as they are, or "omit" for no section
+    if isinstance(snd, tuple):
+        num, note, speaker, age = snd
+        snd = (num.to_bytes(2, "little") + note.to_bytes(2, "little")
+               + bytes([speaker, 0]) + age.to_bytes(2, "little"))
+    if isinstance(objs, list):
+        objs = b"".join(objs)
     return (b"AGI16DMP" + (1).to_bytes(2, "little")
             + cycle.to_bytes(4, "little") + sec(b"VIS ", bytes(vis))
             + sec(b"PRI ", bytes(pri)) + sec(b"VARS", bytes(vars_))
-            + sec(b"FLAG", bytes(flags)) + sec(b"OBJS", b"".join(objs))
-            + sec(b"SND ", s) + extra)
+            + sec(b"FLAG", bytes(flags))
+            + (b"" if objs == "omit" else sec(b"OBJS", objs))
+            + (b"" if snd == "omit" else sec(b"SND ", snd)) + extra)
 
 def base_vars():
     v = bytearray(256)
@@ -92,6 +97,24 @@ write("stripes.dmp", record(vis=stripes, **base))
 write("multi.dmp", record(cycle=1, **base) + record(cycle=2, **base)
       + record(cycle=2, vars_=v, flags=base_flags()))
 write("cut.dmp", record(**base)[:-3])
+
+# malformed optional sections, and their legitimate absence
+two = obj(0, 20, 100, 3) + obj(1, -5, 50, 3)
+write("objlen.dmp", record(objs=two + b"\0", **base))
+write("objnum.dmp", record(objs=obj(0, 20, 100, 3) + obj(5, -5, 50, 3), **base))
+write("objpad.dmp", record(objs=two[:31] + b"\1", **base))
+write("sndlen.dmp", record(snd=b"\xff\xff\xff\xff\0\0\2", **base))
+write("sndpad.dmp", record(snd=b"\xff\xff\xff\xff\0\1\2\0", **base))
+write("noopt.dmp", record(objs="omit", snd="omit", **base))
+write("noopt2.dmp", record(objs="omit", snd="omit", **base))
+
+# for the masks: white to black, black unchanged, black to white
+mvis_a = bytearray(W * H)
+mvis_b = bytearray(W * H)
+mvis_a[5 * W + 1] = 15
+mvis_b[5 * W + 3] = 15
+write("ma.dmp", record(vis=mvis_a, **base))
+write("mb.dmp", record(vis=mvis_b, **base))
 PY
 
 # run NAME STATUS ARGS... : dump-diff exits with STATUS; its output is in
@@ -216,14 +239,51 @@ run onefile 2 a.dmp
 run three 2 a.dmp b.dmp same.dmp
 run badmax 2 --max 0 a.dmp b.dmp
 
+# malformed OBJS or SND: status 2, compared, ignored or only drawn
+for bad in objlen objnum objpad sndlen sndpad; do
+    case $bad in
+    objlen) why="section 'OBJS' has 33 bytes, not a multiple of 16" ;;
+    objnum) why="object record 1 is numbered 5" ;;
+    objpad) why="object record 1: byte 15 is 1, not 0" ;;
+    sndlen) why="section 'SND ' has 7 bytes, not 8" ;;
+    sndpad) why="section 'SND ': byte 5 is 1, not 0" ;;
+    esac
+    run "$bad" 2 a.dmp "$bad.dmp"
+    grep -qF "$why" "$bad.out" && ok || not_ok "$bad: no \"$why\""
+    run "$bad-ignored" 2 --ignore objs,snd "$bad.dmp" a.dmp
+    grep -qF "$why" "$bad-ignored.out" && ok || not_ok "$bad-ignored: no \"$why\""
+    run "$bad-png" 2 --png "bad-$bad" "$bad.dmp"
+    grep -qF "$why" "$bad-png.out" && ok || not_ok "$bad-png: no \"$why\""
+    [ -e "bad-$bad-a-vis.png" ] && not_ok "$bad-png: drew it anyway" || ok
+done
+run noopt 0 noopt.dmp noopt2.dmp
+run nooptpng 0 --png noopt noopt.dmp
+run noopta 1 a.dmp noopt.dmp
+same noopta <<'EOS'
+A: a.dmp (cycle 3)
+B: noopt.dmp (cycle 3)
+o0: only in A
+o1: only in A
+snd: only in A
+EOS
+
+# --scale: 1 to 16
+run scale16 0 --png s16 --scale 16 a.dmp
+run scale17 2 --png s17 --scale 17 a.dmp
+grep -q "more than 16" scale17.out && ok || not_ok "scale17: no reason"
+run scalehuge 2 --png sh --scale 99999999999999999999999999 a.dmp
+[ -e s17-a-vis.png ] || [ -e sh-a-vis.png ] && not_ok "scale: drew it anyway" || ok
+
 # PNG files: the planes in the EGA colours, each AGI pixel 2*scale wide
 # and scale high; the diff dims the pixels that are the same
 run png 1 --png p a.dmp b.dmp
 run png1 0 --png q --scale 1 a.dmp
-for f in p-a-vis p-a-pri p-b-vis p-b-pri p-diff-vis p-diff-pri q-a-vis q-a-pri; do
+run pngmask 1 --png m --scale 1 ma.dmp mb.dmp
+for f in p-a-vis p-a-pri p-b-vis p-b-pri p-diff-vis p-diff-pri p-mask-vis \
+        p-mask-pri q-a-vis q-a-pri m-mask-vis s16-a-vis; do
     [ -f "$f.png" ] && ok || not_ok "png: no $f.png"
 done
-for f in q-b-vis q-diff-vis; do
+for f in q-b-vis q-diff-vis q-mask-vis; do
     [ -e "$f.png" ] && not_ok "png: $f.png written for one dump" || ok
 done
 python3 -I - > png.out 2>&1 <<'PY'
@@ -250,12 +310,13 @@ def read(path):
     for y in range(h):
         line = raw[y * (3 * w + 1):(y + 1) * (3 * w + 1)]
         assert line[0] == 0, "filter"
-        rows.append([tuple(line[1 + 3 * x:4 + 3 * x]) for x in range(w)])
+        rows.append(line[1:])
     return w, h, rows
 
 def px(rows, x, y, scale):
     """AGI pixel (x, y), checking every image pixel it covers"""
-    cs = {rows[y * scale + j][x * 2 * scale + i]
+    cs = {tuple(rows[y * scale + j][3 * (x * 2 * scale + i):
+                                     3 * (x * 2 * scale + i) + 3])
           for j in range(scale) for i in range(2 * scale)}
     assert len(cs) == 1, "pixel (%d,%d) not uniform" % (x, y)
     return cs.pop()
@@ -274,6 +335,20 @@ checks = [
     ("p-diff-pri", 2, (640, 336), [((159, 167), (0x55, 0x55, 0xFF)),
                                    ((0, 0), (0x2A, 0, 0))]),
     ("q-a-vis", 1, (320, 168), [((159, 167), (0, 0, 0))]),
+    ("p-mask-vis", 2, (640, 336), [((10, 20), (0xFF, 0xFF, 0xFF)),
+                                   ((0, 0), (0xFF, 0xFF, 0xFF)),
+                                   ((40, 20), (0, 0, 0))]),
+    ("p-mask-pri", 2, (640, 336), [((159, 167), (0xFF, 0xFF, 0xFF)),
+                                   ((0, 0), (0, 0, 0))]),
+    # white to black: black in the diff, as unchanged black is, but
+    # white in the mask
+    ("m-diff-vis", 1, (320, 168), [((1, 5), (0, 0, 0)), ((2, 5), (0, 0, 0)),
+                                   ((3, 5), (0xFF, 0xFF, 0xFF))]),
+    ("m-mask-vis", 1, (320, 168), [((1, 5), (0xFF, 0xFF, 0xFF)),
+                                   ((2, 5), (0, 0, 0)),
+                                   ((3, 5), (0xFF, 0xFF, 0xFF))]),
+    ("s16-a-vis", 16, (5120, 2688), [((0, 0), (0, 0, 0)),
+                                     ((159, 167), (0, 0, 0))]),
 ]
 for name, scale, size, pixels in checks:
     try:
@@ -289,7 +364,7 @@ print("done", len(checks))
 PY
 png_rc=$?
 png_ok=$(grep -c '^ok ' png.out)
-if [ "$png_rc" -eq 0 ] && grep -qx "done 7" png.out && [ "$png_ok" -eq 7 ]; then ok
+if [ "$png_rc" -eq 0 ] && grep -qx "done 12" png.out && [ "$png_ok" -eq 12 ]; then ok
 else not_ok "png: decoding"; sed 's/^/    /' png.out; fi
 
 if [ -e "$top/scripts/__pycache__" ]; then

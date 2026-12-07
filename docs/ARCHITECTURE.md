@@ -372,7 +372,10 @@ sections it does not know. A dump file holds one record for each dump,
 one after another: each `dump` line of the key script, then the end of
 the run.
 `scripts/picmap.py` reads dumps strictly: each section once, and the four
-above all present with their lengths (`tests/host/dumps.sh`, run by
+above all present with their lengths; `OBJS` and `SND `, which may be
+absent, are checked when present: whole 16-byte records numbered from
+0, 8 bytes, and their zero bytes (an object's byte 15, the sound's
+byte 5) zero (`tests/host/dumps.sh`, run by
 `make check`, gives it bad dumps). `scripts/check-dump` compares their
 planes with the hand-authored maps in `tests/expect/pics/`, or checks
 the cycle, variables and flags (`--state`, against the `state` fixture),
@@ -400,8 +403,11 @@ not know, by tag. `--ignore` leaves out sections or single fields
 (`snd.age`, which depends on time, is the usual one). It exits 0 if the
 dumps are the same, 1 if they differ and 2 on bad input. It also
 renders the planes as PNG files for people to look at (`--png`), in
-the EGA colours, with a third image of each plane that dims the pixels
-the two dumps share (`tests/host/dumpdiff.sh`, run by `make check`).
+the EGA colours, with an image of each plane that dims the pixels the
+two dumps share and a mask, white where they differ, so that a pixel
+changed to black still shows (`tests/host/dumpdiff.sh`, run by
+`make check`). Both records are validated whole before anything is
+compared, ignored or drawn.
 
 **Intermediate states:** scenario key scripts put `dump` lines at
 several cycles, for example every 2 cycles while ego walks, so that the

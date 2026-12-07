@@ -199,6 +199,9 @@ def parse_objects(path, s):
         if r[0] != i // 16:
             raise MapError("%s: object record %d is numbered %d"
                            % (path, i // 16, r[0]))
+        if r[15] != 0:
+            raise MapError("%s: object record %d: byte 15 is %d, not 0"
+                           % (path, i // 16, r[15]))
         o = {k: r[n] for k, n in OBJ_FIELDS.items()}
         o["x"] = int.from_bytes(r[4:6], "little", signed=True)
         o["y"] = int.from_bytes(r[6:8], "little", signed=True)
@@ -222,6 +225,9 @@ def parse_sound(path, s):
     if len(data) != 8:
         raise MapError("%s: section 'SND ' has %d bytes, not 8"
                        % (path, len(data)))
+    if data[5] != 0:
+        raise MapError("%s: section 'SND ': byte 5 is %d, not 0"
+                       % (path, data[5]))
     return {"num": int.from_bytes(data[0:2], "little"),
             "note": int.from_bytes(data[2:4], "little"),
             "speaker": data[4],
