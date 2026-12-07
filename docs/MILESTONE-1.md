@@ -202,8 +202,9 @@ ARCHITECTURE.md, "Test design".
       adds `PIC_CONTROL` (control lines bounding the priority fills,
       `tests/expect/pics/pctrl.map`) and `show.pri.screen`: the `pr`
       games show each hand-written picture's priority screen, checked
-      against its map (steps 245-257), and `qpri0`-`qpri2` the Questive
-      pictures', for local 2.936 captures. `prhide` shows it over a
+      against its map (steps 245-253, 257), and `qpri0`-`qpri2` the
+      Questive pictures', for local 2.936 captures (step 1000+N for
+      `qpriN`, one per entry of `tests/expect/qpri/MANIFEST`). `prhide` shows it over a
       picture drawn but not shown (step 263), and `prkeys` checks that
       its key reaches no controller, v19 or ego (steps 264-269). The last malformed cases
       (steps 258-262) load a picture, view or sound the game lacks, or

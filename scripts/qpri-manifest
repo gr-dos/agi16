@@ -4,22 +4,27 @@
 usage: scripts/qpri-manifest [OPTIONS]
        scripts/qpri-manifest [OPTIONS] --write
        scripts/qpri-manifest [OPTIONS] --expect NAME KIND
+       scripts/qpri-manifest [OPTIONS] --cases
 
 With no action, checks that tests/expect/qpri/MANIFEST names every
 picture of the Questive fixtures by the SHA-256 of its payload, with
 every game and PICDIR number it comes from and the pinned Questive
-revision, and that every approved oracle file (tests/expect/qpri/
-SHA256.KIND) belongs to a payload in it. Prints each mismatch and exits
-1; `make check` runs it.
+revision, and that every approved oracle (tests/expect/qpri/SHA256.KIND)
+has a valid SHA256.KIND.oracle sidecar and belongs to a payload in it.
+Prints each mismatch and exits 1; `make check` runs it.
 
 --write rewrites the manifest from the fixtures, keeping the names of
-the payloads it already lists and giving new payloads new names. Run it
-only after reviewing the oracles of every changed entry
-(tests/expect/qpri/README.md).
+the payloads it already lists and giving new payloads names never used
+before. If the result would still fail the check (an approved oracle of
+a payload that is gone), it leaves the manifest unchanged and exits 1.
+See tests/expect/qpri/README.md for when to run it.
 
 --expect NAME KIND prints the path of NAME's approved KIND oracle,
 found by its payload's hash, or exits 1 if there is none or the
 manifest does not match.
+
+--cases prints "NAME STEP N" for each entry: the DOS steps that
+tests/run.sh runs, one per qpri game.
 
 Options, for tests/host/qpri.sh: --fixtures DIR (tests/fixtures),
 --manifest FILE, --approved DIR (tests/expect/qpri), --games A,B,...
@@ -67,6 +72,8 @@ def main():
                 games = tuple(v.split(","))
         elif a == "--write":
             action = "write"
+        elif a == "--cases":
+            action = "cases"
         elif a == "--expect":
             if len(args) < 2:
                 usage()
@@ -77,40 +84,56 @@ def main():
     try:
         pics = qpri.extract(fixtures, games)
         rev = qpri.fixtures_revision(fixtures)
+        approvals = qpri.approved_files(approved)
         if action == "write":
-            if rev is None:
-                fail("the fixtures' README.md names no Questive revision")
-            entries = []
-            if os.path.exists(manifest):
-                entries = qpri.read_manifest(manifest)[1]
-            rev, entries = qpri.update(pics, rev, entries)
-            errs = qpri.check(pics, rev, entries,
-                              qpri.approved_files(approved), rev)
-            with open(manifest, "w") as f:
-                f.write(qpri.write_manifest(rev, entries))
-            for e in errs:
-                sys.stderr.write("qpri-manifest: still: %s\n" % e)
-            sys.exit(1 if errs else 0)
-        revision, entries = qpri.read_manifest(manifest)
-        errs = qpri.check(pics, revision, entries,
-                          qpri.approved_files(approved), rev)
+            write(manifest, pics, rev, approvals)
+            return
+        revision, _, entries = qpri.read_manifest(manifest)
+        errs = qpri.check(pics, revision, entries, approvals, rev)
+        if not errs and action == "cases":
+            for name, step, n in qpri.cases(entries):
+                print(name, step, n)
+            return
     except (OSError, qpri.QpriError) as e:
         fail(str(e))
     if errs:
         for e in errs:
             sys.stderr.write("qpri-manifest: %s: %s\n" % (manifest, e))
-        fail("review the qpri oracles, then run scripts/qpri-manifest "
-             "--write (tests/expect/qpri/README.md)")
+        fail("see tests/expect/qpri/README.md, \"When the fixtures "
+             "change\"")
     if action == "expect":
         name, kind = expect
         for n, h, _, _ in entries:
             if n == name:
-                path = os.path.join(approved, "%s.%s" % (h, kind))
-                if not os.path.isfile(path):
+                if kind not in approvals[0].get(h, []):
                     fail("%s (%s): no approved %s oracle" % (name, h, kind))
-                print(path)
+                print(os.path.join(approved, "%s.%s" % (h, kind)))
                 return
         fail("%s is not in %s" % (name, manifest))
+
+
+def write(manifest, pics, rev, approvals):
+    """Rewrite the manifest, if the result would pass the check; leave it
+    untouched otherwise. The new file replaces the old in one rename."""
+    if rev is None:
+        fail("the fixtures' README.md names no Questive revision")
+    nxt, entries = 0, []
+    if os.path.exists(manifest):
+        _, nxt, entries = qpri.read_manifest(manifest)
+    rev, nxt, entries = qpri.update(pics, rev, nxt, entries)
+    errs = qpri.check(pics, rev, entries, approvals, rev)
+    if errs:
+        for e in errs:
+            sys.stderr.write("qpri-manifest: %s\n" % e)
+        fail("%s left unchanged" % manifest)
+    tmp = manifest + ".new"
+    try:
+        with open(tmp, "w") as f:
+            f.write(qpri.write_manifest(rev, nxt, entries))
+        os.replace(tmp, manifest)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 if __name__ == "__main__":

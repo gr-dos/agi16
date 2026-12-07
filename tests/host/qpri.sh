@@ -118,6 +118,7 @@ entry aliases "qpri0 $P 31 a:0\$"
 entry aliases "qpri1 $Q 31 a:1 b:0\$"
 entry aliases "qpri2 $R 31 b:1\$"
 entry revision "revision $rev\$"
+entry next "next 3\$"
 accepts base base
 
 # deterministic: writing again changes nothing
@@ -160,9 +161,63 @@ rejects alias alias "qpri0: comes from a:0 b:2, the manifest says a:0"
 tree "$work/rev" --rev 76543210fedcba9876543210fedcba9876543210 a=P,Q b=Q,R
 rejects revision rev "the fixtures are Questive 7654"
 
-# approved oracles are found by hash, and one whose payload has changed
-# is not used: it is reported until it is reviewed again
-printf 'oracle\n' > "$work/ok/$P.pri"
+# retired names are never given again: drop the highest, write, then
+# add another payload, which gets a name above every one ever given
+tree "$work/retire" a=P,Q b=Q
+qm_in retire --write > /dev/null 2>&1
+entry retire "next 3\$"
+if grep -q "^qpri2 " "$work/base.manifest"; then not_ok "retire: qpri2 kept"
+else ok; fi
+tree "$work/readd" a=P,Q b=Q,S
+qm_in readd --write > /dev/null 2>&1
+S=$(sha S)
+entry readd "qpri3 $S 31 b:1\$"
+entry readd "next 4\$"
+if grep -q "^qpri2 " "$work/base.manifest"; then
+    not_ok "readd: retired qpri2 given again"
+else ok; fi
+cp "$work/base.manifest" "$work/readd.manifest"
+
+# --cases: one DOS case per entry, gaps in the names included, each with
+# its own step (tests/run.sh); names past the steps' range are refused
+if [ "$(qm_in readd --cases 2>&1)" = "$(printf 'qpri0 1000 0\nqpri1 1001 1\nqpri3 1003 3')" ]
+then ok; else not_ok "cases: wrong"; qm_in readd --cases; fi
+sed 's/^qpri3 /qpri9000 /; s/^next 4$/next 9001/' "$work/readd.manifest" > "$work/base.manifest"
+if qm_in readd --cases > "$work/out" 2>&1; then not_ok "cases: qpri9000 accepted"
+elif grep -q "steps for qpri0 to qpri8999" "$work/out"; then ok
+else not_ok "cases: qpri9000: wrong message"; sed 's/^/    /' "$work/out"; fi
+if grep -n 'qpri[0-9]' "$top/tests/run.sh"; then
+    not_ok "tests/run.sh names qpri games itself, not from --cases"
+else ok; fi
+
+# next must be above every name, and present
+sed 's/^next 4$/next 3/' "$work/readd.manifest" > "$work/base.manifest"
+rejects next readd "next 3 is not above every name"
+sed '/^next /d' "$work/readd.manifest" > "$work/base.manifest"
+rejects nonext readd "no next line"
+cp "$work/first.manifest" "$work/base.manifest"
+
+# the order the games are read in changes no source list or name
+if qm_in base --games b,a > "$work/out" 2>&1; then ok
+else not_ok "games b,a: rejected"; sed 's/^/    /' "$work/out"; fi
+qm_in base --games b,a --write > /dev/null 2>&1
+if cmp -s "$work/first.manifest" "$work/base.manifest"; then ok
+else not_ok "games b,a: write changed the manifest"; fi
+cp "$work/first.manifest" "$work/base.manifest"
+
+# approved oracles: SHA256.KIND, with a SHA256.KIND.oracle sidecar
+# recording the review, found by hash
+sidecar='reviewer: A Person
+date: 2026-12-06
+interpreter: scummvm
+version: 2.9.1
+note: a test'
+approve() {
+    printf 'capture\n' > "$work/ok/$1.$2"
+    printf '%s\n' "$sidecar" > "$work/ok/$1.$2.oracle"
+}
+approve "$P" pri
+accepts approved base
 if [ "$(qm_in base --expect qpri0 pri 2>&1)" = "$work/ok/$P.pri" ]; then ok
 else not_ok "expect: qpri0's approved oracle not found"; fi
 if qm_in base --expect qpri1 pri > /dev/null 2>&1; then
@@ -171,9 +226,54 @@ else ok; fi
 if qm_in changed --expect qpri0 pri > /dev/null 2>&1; then
     not_ok "expect: an oracle was given for a changed payload"
 else ok; fi
-qm_in changed --write > /dev/null 2>&1
-rejects stale changed "approved $P.pri: no manifest entry has payload $P"
-rm "$work/ok/$P.pri"
+
+# bad_sidecar NAME TEXT EDIT: qpri0's sidecar with sed EDIT is rejected,
+# by the check and by --expect, saying TEXT
+bad_sidecar() {
+    printf '%s\n' "$sidecar" | sed "$3" > "$work/ok/$P.pri.oracle"
+    rejects "$1" base "$2"
+    if qm_in base --expect qpri0 pri > /dev/null 2>&1; then
+        not_ok "$1: --expect accepted it"
+    else ok; fi
+    approve "$P" pri
+}
+bad_sidecar noversion "$P.pri.oracle: no version" '/^version/d'
+bad_sidecar noreviewer "$P.pri.oracle: no reviewer" '/^reviewer/d'
+bad_sidecar date "date 6/12/2026 is not YYYY-MM-DD" 's|^date: .*|date: 6/12/2026|'
+bad_sidecar interp "interpreter dosbox is not one of" 's/^interpreter: .*/interpreter: dosbox/'
+bad_sidecar unknown "unknown key reviwer" 's/^reviewer/reviwer/'
+bad_sidecar twice "reviewer given twice" '1p'
+bad_sidecar empty "expected KEY: VALUE" 's/^version: .*/version:/'
+
+# bad_file NAME TEXT COMMAND: after COMMAND in the approved directory,
+# the check is rejected, saying TEXT
+bad_file() {
+    (cd "$work/ok" && eval "$3")
+    rejects "$1" base "$2"
+    rm -rf "$work/ok" && mkdir "$work/ok" && approve "$P" pri
+}
+bad_file nosidecar "$P.pri: no $P.pri.oracle sidecar" 'rm $P.pri.oracle'
+bad_file orphan "$Q.pri.oracle: a sidecar with no oracle" 'printf "%s\n" "$sidecar" > $Q.pri.oracle'
+bad_file name "x$P.pri: not SHA256.KIND" 'touch x$P.pri'
+bad_file kind "$P.: not SHA256.KIND" 'touch $P.'
+bad_file dir "$Q.pri: not a regular file" 'mkdir $Q.pri'
+bad_file link "$Q.pri: not a regular file" 'ln -s $P.pri $Q.pri'
+bad_file linkside "$Q.pri.oracle: not a regular file" 'cp $P.pri $Q.pri && ln -s $P.pri.oracle $Q.pri.oracle'
+accepts clean base
+
+# a changed payload leaves its approved oracle stale: --write refuses
+# and leaves the manifest byte for byte, until the oracle is removed
+cp "$work/base.manifest" "$work/before.manifest"
+if qm_in changed --write > "$work/out" 2>&1; then
+    not_ok "stale: --write succeeded with a stale oracle"
+elif grep -qF "approved $P.pri: no manifest entry has payload $P" "$work/out"; then ok
+else not_ok "stale: wrong message"; sed 's/^/    /' "$work/out"; fi
+if cmp -s "$work/before.manifest" "$work/base.manifest" &&
+        [ ! -e "$work/base.manifest.new" ]; then ok
+else not_ok "stale: the failed --write changed the manifest"; fi
+rm "$work/ok/$P.pri" "$work/ok/$P.pri.oracle"
+if qm_in changed --write > /dev/null 2>&1; then ok
+else not_ok "stale: --write failed once the oracle was removed"; fi
 accepts reviewed changed
 cp "$work/first.manifest" "$work/base.manifest"
 

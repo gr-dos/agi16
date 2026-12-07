@@ -62,6 +62,7 @@ for game in hello room ego world; do
     cp -R "$top/tests/fixtures/$game" "$game"
 done
 python3 -I "$top/scripts/make-fixtures" . || exit 2
+python3 -I "$top/scripts/qpri-manifest" --cases > qpri.cases || exit 2
 python3 -I "$top/scripts/make-malformed" bad "$top/tests/fixtures" . || exit 2
 
 # The malformed cases, in step order from 50 (docs/ARCHITECTURE.md,
@@ -392,9 +393,6 @@ call run 250 /cycles:1 /keys:KPC.TXT /capture:PRCE.CAP prctrl
 call run 251 /nogfx /cycles:1 /dump:PRV.DMP prctrl
 call run 252 /cycles:1 /errout /keys:KPN.TXT /dump:PRX.DMP prctrl
 call run 253 /cycles:1 /errout /keys:KPB.TXT prctrl
-call run 254 /cycles:1 /keys:KG0.TXT /dump:QP0.DMP qpri0
-call run 255 /cycles:1 /keys:KG1.TXT /dump:QP1.DMP qpri1
-call run 256 /cycles:1 /keys:KG2.TXT /dump:QP2.DMP qpri2
 call run 263 /cycles:2 /keys:KPH.TXT /dump:PH.DMP prhide
 call run 264 /cycles:2 /keys:KPK1.TXT /dump:PK1.DMP prkeys
 call run 265 /cycles:2 /keys:KPK2.TXT /dump:PK2.DMP prkeys
@@ -403,6 +401,12 @@ call run 267 /cycles:2 /keys:KPK4.TXT /dump:PK4.DMP prkeys
 call run 268 /cycles:2 /keys:KPK5.TXT /dump:PK5.DMP prkeys
 call run 269 /cycles:2 /keys:KPK6.TXT /dump:PK6.DMP prkeys
 EOS
+# The qpri games, one step each, from tests/expect/qpri/MANIFEST: qpriN
+# is step 1000+N with QKN.TXT and QPN.DMP/.CAP (scripts/qpri.py, cases)
+while read -r qc_name qc_step qc_n; do
+    echo "call run $qc_step /cycles:1 /keys:QK$qc_n.TXT /dump:QP$qc_n.DMP $qc_name" >> ega.bat
+    printf '1 capture QP%s.CAP\n1 reply 97 30\n1 dump\n' "$qc_n" > "QK$qc_n.TXT"
+done < qpri.cases
 # The text scripts: a capture of each window while it waits, then its
 # reply. KT's first reply ("a") is ignored, and the dump and capture
 # before the next are done with the window still open.
@@ -475,9 +479,6 @@ printf '2 key up\n2 reply 32 57\n' > KPK4.TXT
 # b, mapped to nothing, for v19 (a mapped key does not reach it)
 printf '2 reply 98 48\n' > KPK5.TXT
 printf '2 key 98 48\n2 reply 32 57\n' > KPK6.TXT
-for kq in 0 1 2; do
-    printf '1 capture QP%s.CAP\n1 reply 97 30\n1 dump\n' $kq > KG$kq.TXT
-done
 printf '2 reply enter\n3 reply enter\n' > KL.TXT
 # The sound scripts. Each first dumps in cycle 1, before a sound starts:
 # creating the dump file can take tens of ticks, while notes go on.
@@ -1633,15 +1634,16 @@ rc 253 4
 expect 253 <<'EOS'
 agi16: stopped by Ctrl-Break
 EOS
-# 254-256: the Questive pictures' priority screens (qpri0-2), against
-# agi16's own dumps of them: these check the display of the priority
-# plane only; the oracle for the planes is a local capture of 2.936
-# running the same games (docs/ARCHITECTURE.md, "Oracles")
-for qp in 0 1 2; do
-    rc $((254 + qp)) 0
-    expect $((254 + qp)) < /dev/null
-    map_pri_capture $((254 + qp)) QP$qp.DMP@+ QP$qp.CAP
-done
+# 1000+N: the Questive pictures' priority screens (qpriN, one per
+# manifest entry), against agi16's own dumps of them: these check the
+# display of the priority plane only; the oracle for the planes is a
+# local capture of 2.936 running the same games (docs/ARCHITECTURE.md,
+# "Oracles")
+while read -r qc_name qc_step qc_n; do
+    rc "$qc_step" 0
+    expect "$qc_step" < /dev/null
+    map_pri_capture "$qc_step" "QP$qc_n.DMP@+" "QP$qc_n.CAP"
+done < qpri.cases
 # 263: show.pri.screen over a picture drawn but not shown (prhide): the
 # buffer holds pfill throughout and the screen shows plines before and
 # after; the priority screen is the buffer's, pfill's

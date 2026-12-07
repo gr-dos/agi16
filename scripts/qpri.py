@@ -59,12 +59,20 @@ def extract(fixtures=FIXTURES, games=GAMES):
     return pics
 
 
+def source_key(source):
+    game, num = source.rsplit(":", 1)
+    return game, int(num)
+
+
 def group(pics):
-    """{sha256: (payload, [source, ...])}, a source being "game:N"."""
+    """{sha256: (payload, [source, ...])}, a source being "game:N", the
+    sources sorted by game and number whatever the discovery order."""
     by = {}
     for game, num, payload in pics:
         h = sha256(payload)
         by.setdefault(h, (payload, []))[1].append("%s:%d" % (game, num))
+    for _, sources in by.values():
+        sources.sort(key=source_key)
     return by
 
 
@@ -79,9 +87,15 @@ def fixtures_revision(fixtures=FIXTURES):
     return m.group(1) if m else None
 
 
+def number(name):
+    return int(NAME.match(name).group(1))
+
+
 def read_manifest(path=MANIFEST):
-    """(revision, [(name, sha256, size, [source, ...]), ...])"""
-    revision = None
+    """(revision, next, [(name, sha256, size, [source, ...]), ...]):
+    next is the number the next new name gets, above every name ever
+    given, so that a retired name is never given again."""
+    revision = nxt = None
     entries = []
     names = set()
     hashes = set()
@@ -90,10 +104,17 @@ def read_manifest(path=MANIFEST):
         line = line.split("#", 1)[0].split()
         if not line:
             continue
-        if line[0] == "revision":
-            if len(line) != 2 or revision is not None:
-                raise QpriError("%s: one revision, with one value" % where)
-            revision = line[1]
+        if line[0] in ("revision", "next"):
+            if len(line) != 2:
+                raise QpriError("%s: %s takes one value" % (where, line[0]))
+            if line[0] == "revision":
+                if revision is not None:
+                    raise QpriError("%s: a second revision" % where)
+                revision = line[1]
+            else:
+                if nxt is not None or not line[1].isdigit():
+                    raise QpriError("%s: one next, a number" % where)
+                nxt = int(line[1])
             continue
         if len(line) < 4:
             raise QpriError("%s: expected NAME SHA256 BYTES SOURCE..."
@@ -105,44 +126,123 @@ def read_manifest(path=MANIFEST):
             raise QpriError("%s: %s is not a SHA-256" % (where, h))
         if not size.isdigit():
             raise QpriError("%s: %s is not a size" % (where, size))
+        for src in sources:
+            if not re.match(r"[A-Za-z0-9_-]+:(0|[1-9][0-9]*)$", src):
+                raise QpriError("%s: %s is not a game:N source"
+                                % (where, src))
         if name in names or h in hashes:
             raise QpriError("%s: %s or its hash is listed twice"
                             % (where, name))
         names.add(name)
         hashes.add(h)
-        entries.append((name, h, int(size), sources))
+        entries.append((name, h, int(size), sorted(sources, key=source_key)))
     if revision is None:
         raise QpriError("%s: no revision line" % path)
-    return revision, entries
+    if nxt is None:
+        raise QpriError("%s: no next line" % path)
+    if any(number(n) >= nxt for n in names):
+        raise QpriError("%s: next %d is not above every name" % (path, nxt))
+    return revision, nxt, entries
 
 
-def write_manifest(revision, entries):
+def write_manifest(revision, nxt, entries):
     out = ["# The qpri oracle fixtures (tests/expect/qpri/README.md):",
-           "# NAME SHA256-of-payload BYTES SOURCE... (game:PICDIR number).",
+           "# NAME SHA256-of-payload BYTES SOURCE... (game:PICDIR number);",
+           "# next is the number of the next new name (names are never reused).",
            "# Written by scripts/qpri-manifest --write; review every change.",
-           "revision %s" % revision]
+           "revision %s" % revision,
+           "next %d" % nxt]
     for name, h, size, sources in entries:
         out.append("%s %s %d %s" % (name, h, size, " ".join(sources)))
     return "\n".join(out) + "\n"
 
 
+# An approved oracle's sidecar, SHA256.KIND.oracle: "key: value" lines,
+# each required key once; note lines are optional
+ORACLE_KEYS = ("reviewer", "date", "interpreter", "version")
+INTERPRETERS = ("sierra-2.936", "scummvm")
+KIND = re.compile(r"[a-z0-9]+(\.[a-z0-9]+)*$")
+OTHER_FILES = ("MANIFEST", "README.md")
+
+
+def read_oracle(path):
+    """The sidecar's fields, or QpriError naming what is wrong."""
+    fields = {}
+    for i, line in enumerate(open(path), 1):
+        line = line.rstrip("\n")
+        if not line.strip() or line.startswith("#"):
+            continue
+        key, sep, value = line.partition(":")
+        key, value = key.strip(), value.strip()
+        where = "%s:%d" % (os.path.basename(path), i)
+        if not sep or not value:
+            raise QpriError("%s: expected KEY: VALUE" % where)
+        if key == "note":
+            continue
+        if key not in ORACLE_KEYS:
+            raise QpriError("%s: unknown key %s" % (where, key))
+        if key in fields:
+            raise QpriError("%s: %s given twice" % (where, key))
+        fields[key] = value
+    for key in ORACLE_KEYS:
+        if key not in fields:
+            raise QpriError("%s: no %s" % (os.path.basename(path), key))
+    if not re.match(r"[0-9]{4}-[0-9]{2}-[0-9]{2}$", fields["date"]):
+        raise QpriError("%s: date %s is not YYYY-MM-DD"
+                        % (os.path.basename(path), fields["date"]))
+    if fields["interpreter"] not in INTERPRETERS:
+        raise QpriError("%s: interpreter %s is not one of %s"
+                        % (os.path.basename(path), fields["interpreter"],
+                           ", ".join(INTERPRETERS)))
+    return fields
+
+
 def approved_files(qpri=QPRI):
-    """{sha256: [file, ...]} for the approved oracle files, named
-    SHA256.KIND."""
-    files = {}
+    """({sha256: [KIND, ...]}, [problem, ...]) for the approved oracles:
+    each SHA256.KIND a regular file with a valid SHA256.KIND.oracle
+    sidecar beside it. Any other file but MANIFEST and README.md is a
+    problem, as is a sidecar with no oracle."""
+    approved, errs = {}, []
     if not os.path.isdir(qpri):
-        return files
-    for f in sorted(os.listdir(qpri)):
-        h = f.split(".", 1)[0]
-        if SHA.match(h):
-            files.setdefault(h, []).append(f)
-    return files
+        return approved, errs
+    files = sorted(os.listdir(qpri))
+    for f in files:
+        path = os.path.join(qpri, f)
+        if f in OTHER_FILES:
+            continue
+        h, _, kind = f.partition(".")
+        if not SHA.match(h) or not KIND.match(kind):
+            errs.append("%s: not SHA256.KIND or SHA256.KIND.oracle" % f)
+            continue
+        if not os.path.isfile(path) or os.path.islink(path):
+            errs.append("%s: not a regular file" % f)
+            continue
+        if kind == "oracle":
+            errs.append("%s: not SHA256.KIND or SHA256.KIND.oracle" % f)
+        elif kind.endswith(".oracle"):
+            if f[:-len(".oracle")] not in files:
+                errs.append("%s: a sidecar with no oracle" % f)
+        else:
+            side = path + ".oracle"
+            if f + ".oracle" not in files:
+                errs.append("%s: no %s.oracle sidecar" % (f, f))
+                continue
+            if not os.path.isfile(side) or os.path.islink(side):
+                continue  # reported as that file's own problem
+            try:
+                read_oracle(path + ".oracle")
+            except (OSError, UnicodeDecodeError, QpriError) as e:
+                errs.append(str(e))
+                continue
+            approved.setdefault(h, []).append(kind)
+    return approved, errs
 
 
 def check(pics, revision, entries, approved, fixtures_rev):
     """Every problem with the manifest against the pictures and the
-    approved files, as a list of messages (empty if it matches)."""
-    errs = []
+    approved oracles (approved_files), as a list of messages (empty if
+    it matches)."""
+    approved, errs = approved[0], list(approved[1])
     by = group(pics)
     if fixtures_rev is None:
         errs.append("the fixtures' README.md names no Questive revision")
@@ -167,45 +267,61 @@ def check(pics, revision, entries, approved, fixtures_rev):
         if h not in listed:
             errs.append("%s: payload %s (%d bytes) is not in the manifest"
                         % (" ".join(sources), h, len(payload)))
-    for h, files in approved.items():
+    for h, kinds in approved.items():
         if h not in listed:
             errs.append("approved %s: no manifest entry has payload %s; "
-                        "review the oracle again for the new payload"
-                        % (", ".join(files), h))
+                        "remove it, and review the oracle again for the "
+                        "new payload"
+                        % (", ".join("%s.%s" % (h, k) for k in kinds), h))
     return errs
 
 
-def update(pics, revision, entries):
-    """The manifest for the pictures at the given revision, keeping each
-    known payload's name. New payloads get names after the highest in use, so a name
-    never comes to mean a payload it did not before."""
+def update(pics, revision, nxt, entries):
+    """(revision, next, entries) for the pictures, keeping each known
+    payload's name. New payloads, taken in order of their first source,
+    get names from next on, so that no name is ever given twice."""
     by = group(pics)
     known = {h: name for name, h, _, _ in entries}
-    top = max([int(NAME.match(n).group(1)) for n, _, _, _ in entries],
-              default=-1)
     out = []
-    for h, (payload, sources) in by.items():
+    for h, (payload, sources) in sorted(by.items(),
+                                        key=lambda e: source_key(e[1][1][0])):
         name = known.get(h)
         if name is None:
-            top += 1
-            name = "qpri%d" % top
+            name = "qpri%d" % nxt
+            nxt += 1
         out.append((name, h, len(payload), sources))
-    out.sort(key=lambda e: int(NAME.match(e[0]).group(1)))
-    return revision, out
+    out.sort(key=lambda e: number(e[0]))
+    return revision, nxt, out
 
 
 def resolve(fixtures=FIXTURES, manifest=MANIFEST, games=GAMES, qpri=QPRI):
     """[(name, payload), ...] in manifest order, once the manifest
-    matches the fixtures and the approved files; QpriError otherwise."""
+    matches the fixtures and the approved oracles; QpriError otherwise."""
     pics = extract(fixtures, games)
-    revision, entries = read_manifest(manifest)
+    revision, _, entries = read_manifest(manifest)
     errs = check(pics, revision, entries, approved_files(qpri),
                  fixtures_revision(fixtures))
     if errs:
         raise QpriError("%s does not match the fixtures:\n  %s\n"
-                        "review the qpri oracles, then run "
-                        "scripts/qpri-manifest --write "
-                        "(tests/expect/qpri/README.md)"
+                        "see tests/expect/qpri/README.md"
                         % (manifest, "\n  ".join(errs)))
     by = group(pics)
     return [(name, by[h][0]) for name, h, _, _ in entries]
+
+
+# The DOS test cases of tests/run.sh, one per manifest entry: step
+# STEP_BASE + N for qpriN, and 8.3 file names built from N
+STEP_BASE = 1000
+MAX_NUMBER = 8999
+
+
+def cases(entries):
+    """[(name, step, N), ...]"""
+    out = []
+    for name, _, _, _ in entries:
+        n = number(name)
+        if n > MAX_NUMBER:
+            raise QpriError("%s: tests/run.sh has steps for qpri0 to qpri%d"
+                            % (name, MAX_NUMBER))
+        out.append((name, STEP_BASE + n, n))
+    return out
