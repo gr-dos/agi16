@@ -63,3 +63,7 @@ PR:
 4. Regenerate `SHA256SUMS` and `opcodes.tsv` (`make fixtures-report`).
 5. Review the change in `opcodes.tsv`: every new command is new
    milestone scope.
+6. Run `make check`. If the pictures behind the `qpri` oracle games
+   changed, or only the revision did, `scripts/qpri-manifest` lists each
+   difference. Review the oracles of every changed picture, then
+   rewrite the manifest (`tests/expect/qpri/README.md`).

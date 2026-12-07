@@ -1,0 +1,7 @@
+# The qpri oracle fixtures (tests/expect/qpri/README.md):
+# NAME SHA256-of-payload BYTES SOURCE... (game:PICDIR number).
+# Written by scripts/qpri-manifest --write; review every change.
+revision ccbdf8e9319a98175881aadf78ffe12ed0ced4d0
+qpri0 532b8756fbe893e1633a11c064636db095b9ce0fd9711feb3dd982e300a767cc 257 room:0
+qpri1 db3b670f6801a693635932d473ee51861f1021d0567ee118133649ea95b774ec 364 ego:0 world:0
+qpri2 c44cecedcd0e04ce061da9adc4066faa42621a9f064b49f6a26f27f24e5e731a 240 world:1

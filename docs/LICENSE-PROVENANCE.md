@@ -95,7 +95,11 @@ described as a clean-room implementation.
   Questive's license is kept as `tests/fixtures/LICENSE.questive`.
   `scripts/make-fixtures` copies their pictures, unchanged, into the
   `qpri` games it builds at test time, which are never committed; the
-  logic beside them is agi16's own.
+  logic beside them is agi16's own. `tests/expect/qpri/MANIFEST`
+  records only each picture's SHA-256, size and sources. Oracles approved
+  for them are local 2.936 or ScummVM captures of agi16's own games,
+  reviewed by a person; no interpreter or Sierra game file is
+  committed with them.
 - `show.pri.screen` follows the AGI Specs' description alone (no NAGI
   code was read for it); what 2.936 does is to be observed.
 - AGI fan games are generally marked "freeware" with no license. Use them

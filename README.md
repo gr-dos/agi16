@@ -126,6 +126,9 @@ There are two differences:
 - `scripts/agi-opcodes`: lists the logic commands a game uses (for
   `opcodes.tsv`)
 - `scripts/make-fixtures`: builds the hand-written fixture games
+- `scripts/qpri-manifest`, `scripts/qpri.py`: name the Questive pictures
+  of the `qpri` oracle games by their SHA-256 (`tests/expect/qpri/`),
+  checked by `tests/host/qpri.sh`
 - `scripts/make-malformed`: makes the corrupted fixtures for the
   malformed-input tests
 - `scripts/check-captures`: checks the `/gfxtest` framebuffer captures
@@ -140,6 +143,8 @@ There are two differences:
 - `LICENSE-NAGI`: NAGI's notice, for the data `src/pic.c` derives from it
 - `tests/expect/pics/`: the hand-authored expected picture planes
 - `tests/expect/objs/`: the same for the object tests
+- `tests/expect/qpri/`: the manifest of the `qpri` oracle games, and
+  their approved oracles, named by picture hash
 - `.github/workflows/ci.yml`: build and test on PRs and pushes to `main`
 - `.github/workflows/release.yml`: tag and release when `VERSION` changes
 

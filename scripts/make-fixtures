@@ -34,7 +34,9 @@ docs/COVERAGE.md.
             screen to be captured locally as the oracle for the
             fixtures' priority planes (docs/ARCHITECTURE.md, "Oracles").
             They are built from tests/fixtures, which are under
-            LICENSE.questive
+            LICENSE.questive. tests/expect/qpri/MANIFEST names each
+            picture by its payload's SHA-256; if the fixtures no longer
+            match it, this script stops (tests/expect/qpri/README.md)
     pnoshow, pshow
             PIC_LINES drawn and shown, then PIC_FILL drawn, and in pshow
             shown: the logical state against what is on the screen
@@ -72,6 +74,10 @@ This is a host-side test tool. It is not part of agi16.exe.
 import os
 import shutil
 import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import qpri  # noqa: E402
 
 KEY = b"Avis Durgan"
 
@@ -692,28 +698,13 @@ SHOW_PRI_0 = SHOW_PICTURE_0[:-1] + SHOW_PRI_SCREEN + RETURN
 
 
 def questive_pictures():
-    """The Questive fixtures' pictures (tests/fixtures), each once: the
-    pictures of the qpri games"""
-    top = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
-                       "tests", "fixtures")
-    pics = []
-    for name in ("room", "ego", "world"):
-        with open(os.path.join(top, name, "PICDIR"), "rb") as f:
-            picdir = f.read()
-        with open(os.path.join(top, name, "VOL.0"), "rb") as f:
-            vol = f.read()
-        for i in range(0, len(picdir), 3):
-            b0, b1, b2 = picdir[i:i + 3]
-            if b0 >> 4 != 0:
-                die("%s: a picture outside VOL.0" % name)
-            off = (b0 & 0x0F) << 16 | b1 << 8 | b2
-            if vol[off:off + 3] != b"\x12\x34\x00":
-                die("%s: no VOL.0 header at 0x%X" % (name, off))
-            n = int.from_bytes(vol[off + 3:off + 5], "little")
-            pic = vol[off + 5:off + 5 + n]
-            if pic not in pics:
-                pics.append(pic)
-    return pics
+    """The qpri games' pictures: [(name, payload), ...], named by
+    tests/expect/qpri/MANIFEST after their payloads' SHA-256, so that a
+    name always means the same picture (scripts/qpri.py)"""
+    try:
+        return qpri.resolve()
+    except (OSError, qpri.QpriError) as e:
+        die(str(e))
 
 
 # pnoshow and pshow: picture 0 drawn and shown, then picture 1 drawn
@@ -995,8 +986,8 @@ def main():
              words_tok([]), [pic])
         game(os.path.join(out, "pr" + name), [logic(SHOW_PRI_0)],
              words_tok([]), [pic])
-    for i, pic in enumerate(questive_pictures()):
-        game(os.path.join(out, "qpri%d" % i), [logic(SHOW_PRI_0)],
+    for name, pic in questive_pictures():
+        game(os.path.join(out, name), [logic(SHOW_PRI_0)],
              words_tok([]), [pic])
 
 

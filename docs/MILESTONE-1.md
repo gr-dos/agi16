@@ -209,7 +209,8 @@ ARCHITECTURE.md, "Test design".
       (steps 258-262) load a picture, view or sound the game lacks, or
       whose entry is `FF FF FF`, and map controller 50.*
 - [ ] Oracles: approved expected planes and captures, with the oracle
-      recorded; local 2.936 and ScummVM comparisons, including note
+      recorded (for the `qpri` games, named by picture hash in
+      `tests/expect/qpri/`, issue #15); local 2.936 and ScummVM comparisons, including note
       timing and the sound flag.
 - [ ] Measure and record size and memory. Run on hardware and record the
       results.

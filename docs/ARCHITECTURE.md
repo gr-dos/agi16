@@ -485,13 +485,15 @@ Expected outputs come from sources independent of agi16's own code:
 | Output | Oracle |
 |---|---|
 | Visual plane | screenshots of ScummVM, or of Sierra 2.936 under DOSBox-X, taken locally (Sierra files are never committed), decoded to 160×168 and reviewed once by a person |
-| **Priority plane** | Ordinary screenshots cannot show it. Two oracles: (1) **hand-authored expected maps** for small hand-written pictures (lines, pens, fills against borders, control lines), each written from the AGI Specs; (2) for the fixture pictures, a hand-written logic that runs `show.pri.screen`, which makes 2.936 and ScummVM display the priority screen, captured locally as above (`qpri0`-`qpri2` in `scripts/make-fixtures`). agi16 implements `show.pri.screen` as the AGI Specs describe it, so the same games run under it: the game area shows priority n as colour n until a key is pressed, then the picture again (with `/nogfx`, it does nothing); until 2.936 is observed, agi16's policy is: the status line and text rows are left as they are; a window left open (`f15`) stays on the screen over the priority screen, since every blit leaves it alone; the priority shown is the buffer's, the last picture drawn, and if that picture has not been shown, the screen it replaces is kept in EGA memory that is never displayed (page 1, which every EGA has) and put back when the key is pressed, so the picture stays unseen until `show.pic` (no heap is used) |
+| **Priority plane** | Ordinary screenshots cannot show it. Two oracles: (1) **hand-authored expected maps** for small hand-written pictures (lines, pens, fills against borders, control lines), each written from the AGI Specs; (2) for the fixture pictures, a hand-written logic that runs `show.pri.screen`, which makes 2.936 and ScummVM display the priority screen, captured locally as above (`qpri0`-`qpri2` in `scripts/make-fixtures`; each picture is identified by its payload's SHA-256 in `tests/expect/qpri/MANIFEST`, and its approved oracles are named by that hash, so a fixture refresh cannot attach an old oracle to a new picture). agi16 implements `show.pri.screen` as the AGI Specs describe it, so the same games run under it: the game area shows priority n as colour n until a key is pressed, then the picture again (with `/nogfx`, it does nothing); until 2.936 is observed, agi16's policy is: the status line and text rows are left as they are; a window left open (`f15`) stays on the screen over the priority screen, since every blit leaves it alone; the priority shown is the buffer's, the last picture drawn, and if that picture has not been shown, the screen it replaces is kept in EGA memory that is never displayed (page 1, which every EGA has) and put back when the key is pressed, so the picture stays unseen until `show.pic` (no heap is used) |
 | Object state | positions, loops and blocking worked out from the fixture's geometry, for example "walking up, ego stops with `y` = 37, just below the horizon at row 36", and checked against 2.936 locally |
 | Framebuffer | captures derived from an approved visual-plane dump by an independent host-side expansion (doubling pixels, EGA palette), plus a person's review of the first capture for each kind of screen |
 | Machine state | the `state` records before the run |
 
 Expected files go into `tests/expect/` once approved, with the oracle
-used recorded beside them.
+used recorded beside them. Those for the `qpri` games go into
+`tests/expect/qpri/` under their picture's hash
+(`tests/expect/qpri/README.md`).
 
 ### Kinds of test
 
