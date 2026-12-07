@@ -38,7 +38,7 @@ decoded, and `make check` catches any disagreement.
 | Sound | 4 little-endian voice offsets, then each voice's 5-byte notes (16-bit duration in 1/60 s ticks, 10-bit frequency divider, attenuation), ending with `FF FF`. The PC speaker plays the first voice only. | M1: done (hand-written fixtures in `scripts/make-fixtures`; Questive cannot generate sound yet) |
 | `WORDS.TOK` | 26 letter offsets, then prefix-compressed words, each with a 16-bit group number | M1: load it (Questive's is empty); `said` later |
 | `OBJECT` | encrypted; animated object count, item names, starting rooms | M1 |
-| Save files | interpreter state | later |
+| Save files | interpreter state | later; the directory, with `GRSAVE`, is designed in ARCHITECTURE.md, "Save directory" |
 
 ## Conditions (test commands)
 

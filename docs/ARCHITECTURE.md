@@ -18,7 +18,7 @@
 | `gfx_ega` | set and restore the mode, blit a dirty rectangle, draw text, map colours. `gfx_cga` is a stretch goal |
 | `snd` | PC speaker, the first voice only, stepped by the timer interrupt; playback publishing, detaching and instance-tagged completion (HARDWARE.md, "Playback ownership and synchronisation") |
 | `timer` | INT 8 handler, PIT rate, tick counters, chaining to the BIOS (HARDWARE.md, "Timer interrupt contract") |
-| `save` | save, restore and restart (later milestone) |
+| `save` | save, restore and restart, in the directory `GRSAVE` chooses (below, "Save directory"; later milestone) |
 | `debug` | test-only switches: key scripts, dumps, framebuffer capture (below) |
 
 Every module, the blitters included, has a C reference implementation
@@ -224,6 +224,125 @@ a branch out of range, an unterminated message, a bad cel offset, or an
 over-long RLE row. Each must exit with status 2 and the expected
 message, and the harness then confirms the machine state was restored
 (below).
+
+## Save directory (`GRSAVE`)
+
+*Design only (issue #16). It is implemented with `save.game` and
+`restore.game`, in a later milestone (COVERAGE.md, "Save files"). The
+save format, slot names and game identity check come from that work and
+are established independently (LICENSE-PROVENANCE.md). This section
+decides only where save files go.*
+
+`GRSAVE` is the convention shared by gr-dos programs (gr-dos/gr-dos#133).
+It names one directory that holds a subdirectory of saved games for each
+game. It works the same on GR-DOS, MS-DOS and PC-DOS, uses only DOS 2.0
+calls, and needs no resident software.
+
+### Choosing the directory
+
+- **`GRSAVE` unset or empty** (after removing leading and trailing
+  spaces): no change. Saving and restoring use the directory the save
+  implementation chooses without `GRSAVE`.
+- **`GRSAVE` set:** the save directory is `%GRSAVE%\NAME`, where `NAME`
+  is the last component of the resolved game directory. For example,
+  `GRSAVE=D:\SAVES` and the game in `C:\GAMES\ZORK123` give
+  `D:\SAVES\ZORK123`. `NAME` comes from the game directory, never from
+  where `agi16.exe` is.
+
+**Resolving the game directory.** At start-up, agi16 turns `DIR` (or the
+current directory, when there is no `DIR`) into a full path, once. The
+game directory does not change while the game runs, since agi16 never
+changes directory.
+
+1. The drive is the one `DIR` names, or else the current drive
+   (INT 21h AH=19h).
+2. If `DIR` does not start with `\` or `/`, it is relative. Start from
+   that drive's current directory (AH=47h).
+3. Apply each component of `DIR`: `.` is dropped, and `..` removes one
+   component (never going above the root). `\` and `/` both separate.
+   Names are upper-cased.
+
+So `agi16 ZORK123` run in `C:\GAMES`, `agi16` run in `C:\GAMES\ZORK123`,
+`agi16 ..\ZORK123` run in `C:\GAMES\KQ3`, and `agi16 C:ZORK123` with
+`C:\GAMES` current on C: all give `C:\GAMES\ZORK123`, and so
+`NAME` = `ZORK123`.
+
+This does not use TRUENAME (AH=60h): that call needs DOS 3, and it would
+follow `SUBST`, `JOIN` and network redirection to names the player
+never typed. `NAME` is always an existing directory's name, so it is a
+valid 8.3 name, extension included (`KQ3.V2` gives
+`D:\SAVES\KQ3.V2`).
+
+**The value of `GRSAVE`.** It must be a full path: a drive, a colon and
+a `\` (`D:\SAVES`, `D:\`). `/` is accepted as a separator and written as
+`\`, and a trailing separator is dropped (except in `D:\`). Not
+accepted:
+- a relative path (`SAVES`, `D:SAVES`), which would depend on a current
+  directory;
+- a UNC name (`\\SERVER\SAVES`).
+
+### Errors
+
+Every problem that can be found without touching the disk is reported at
+start-up. agi16 exits with status 1 before the game runs, rather than
+letting the player find out at the first save:
+- `GRSAVE` is not a full path;
+- the game is in the root of a drive (`C:\`), so there is no `NAME`.
+  agi16 does not make up a shared directory such as `%GRSAVE%\ROOT`.
+  The message says to move the game into a directory, or to clear
+  `GRSAVE` (`SET GRSAVE=`).
+- the save directory is longer than 66 characters. A file's full path,
+  `DIR\NAME.EXT`, must then fit in DOS's 80 bytes with its NUL.
+
+Problems that only the disk can show (a missing drive, a full or
+write-protected disk, a component that is a file) are reported when
+saving or restoring. The save UI shows the error, and nothing is
+written. agi16 never quietly saves somewhere else, the game directory
+included. Critical errors follow HARDWARE.md, "Critical errors".
+
+### Saving and restoring
+
+- **Saving** creates whatever is missing, one component at a time from
+  the root down (`D:\SAVES`, then `D:\SAVES\ZORK123`). It looks for each
+  component with find-first (AH=4Eh, directory attribute) and creates it
+  with AH=39h. A component that exists as a file is an error.
+- **Restoring** creates nothing. A missing save directory means no saved
+  games, the same as an empty one.
+- **The save UI** offers the save directory as its default when
+  `GRSAVE` is set. A bare file name the player types (no drive, no `\`
+  or `/`) goes into the save directory. A name with a drive or a path is
+  the player's override and is used as typed, relative to the current
+  directory, not under `GRSAVE`. Restoring resolves names the same way,
+  so a game saved under one setting can be restored under the same one.
+- **What does not change:** the save format, the slot file names and
+  the game identity check. Only the directory differs.
+
+Two games whose directories share a `NAME` (`C:\GAMES\KQ3` and
+`D:\OLD\KQ3`) share a save directory. That is part of the convention:
+moving the games root keeps the saves. The slot names and the game
+identity check keep their saves apart. `--info` will show the resolved
+save directory, or say that `GRSAVE` is not set, so a setting can be
+checked without starting a game.
+
+### Tests (with the save implementation)
+
+Each case runs under DOSBox-X, on the minimum machine (DOS 2.11) as well:
+- `GRSAVE` unset, empty and only spaces: the behaviour without it;
+- a save directory that exists, one missing, and one missing two levels
+  down: all created on save, none on restore;
+- the game directory given as relative, with `..`, with a drive and no
+  path (`C:ZORK123`), and not given (run from inside it): the same
+  `NAME`;
+- the games root moved: saves are still found;
+- two game directories: separate save directories, each with a
+  save/restore round trip;
+- a player override with a drive or a path: used as typed;
+- refused at start-up with status 1: a relative or UNC `GRSAVE`, a game
+  in a drive root, and a path that is too long;
+- failures when saving, reported with nothing written and no fallback: a
+  component that is a file, a full or write-protected disk, and a
+  missing drive;
+- the save format and slot names, the same with and without `GRSAVE`.
 
 ## Build and repository
 
