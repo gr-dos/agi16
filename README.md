@@ -29,6 +29,11 @@ any code that was not written for this project.
     agi16 --help       show help (also -h, -?)
     agi16 --version    show version
 
+When saving is implemented (a later milestone), the environment
+variable `GRSAVE` will choose where saved games go: `%GRSAVE%\NAME`,
+`NAME` being the game directory's name, for example `D:\SAVES\GOLDRUSH`
+([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), "Save directory").
+
 The exit code is 0 on success; 1 for a bad option or operand, or when no
 EGA or VGA adapter is present; 2 for bad game data, or a disk error
 reading it; 3 when memory runs out; and 4 after Ctrl-Break
