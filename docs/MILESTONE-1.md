@@ -202,14 +202,16 @@ ARCHITECTURE.md, "Test design".
       adds `PIC_CONTROL` (control lines bounding the priority fills,
       `tests/expect/pics/pctrl.map`) and `show.pri.screen`: the `pr`
       games show each hand-written picture's priority screen, checked
-      against its map (steps 245-257), and `qpri0`-`qpri2` the Questive
-      pictures', for local 2.936 captures. `prhide` shows it over a
+      against its map (steps 245-253, 257), and `qpri0`-`qpri2` the
+      Questive pictures', for local 2.936 captures (step 1000+N for
+      `qpriN`, one per entry of `tests/expect/qpri/MANIFEST`). `prhide` shows it over a
       picture drawn but not shown (step 263), and `prkeys` checks that
       its key reaches no controller, v19 or ego (steps 264-269). The last malformed cases
       (steps 258-262) load a picture, view or sound the game lacks, or
       whose entry is `FF FF FF`, and map controller 50.*
 - [ ] Oracles: approved expected planes and captures, with the oracle
-      recorded; local 2.936 and ScummVM comparisons, including note
+      recorded (for the `qpri` games, named by picture hash in
+      `tests/expect/qpri/`, issue #15); local 2.936 and ScummVM comparisons, including note
       timing and the sound flag.
 - [ ] Measure and record size and memory. Run on hardware and record the
       results.
