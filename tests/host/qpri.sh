@@ -303,6 +303,9 @@ esac
 # extraction (issue #14): absent entries are skipped and keep the other
 # pictures' numbers; a directory or volume that does not hold whole
 # pictures in VOL.0 is refused, naming the game and the picture
+# The cases end with "done N"; the shell checks the status, that line,
+# and N results, so a run cut short cannot pass.
+ext_cases=20
 python3 -I - "$top/scripts" "$work/ext" > "$work/out" 2>&1 <<'PY'
 import os, sys
 sys.dont_write_bytecode = True
@@ -327,6 +330,15 @@ cases = {
     "allabsent": (ABSENT * 2, None, []),
     "empty": (b"", None, []),
     "duplicate": (ent(0) + ent(0), VOL, [(0, A), (1, A)]),
+    # every entry, the last present: it keeps its number
+    "full": (ABSENT * 255 + ent(8), VOL, [(255, B)]),
+    # offsets that use the upper four bits, up to the largest (20 bits)
+    "high": (ent(0x10000) + ent(0),
+             res(A) + bytes(0x10000 - len(res(A))) + res(B), [(0, B), (1, A)]),
+    "highest": (ent(0xFFFFF), bytes(0xFFFFF) + res(A), [(0, A)]),
+    "novol": (ABSENT * 3 + ent(0), None,
+              "g: picture 3: cannot read VOL.0: No such file or directory"),
+    "volisdir": (ent(0), "dir", "g: picture 0: cannot read VOL.0: Is a directory"),
     "dirshort": (ent(0) + b"\x00\x08", VOL,
                  "g: PICDIR is 5 bytes, not a multiple of 3 (picture 1 is cut short)"),
     "dirlong": (ent(0) * 257, VOL, "g: PICDIR has 257 entries, more than 256"),
@@ -352,7 +364,9 @@ for name, (picdir, vol, want) in cases.items():
     os.makedirs(d)
     with open(os.path.join(d, "PICDIR"), "wb") as f:
         f.write(picdir)
-    if vol is not None:
+    if vol == "dir":
+        os.mkdir(os.path.join(d, "VOL.0"))
+    elif vol is not None:
         with open(os.path.join(d, "VOL.0"), "wb") as f:
             f.write(vol)
     try:
@@ -361,14 +375,24 @@ for name, (picdir, vol, want) in cases.items():
         got = str(e)
     print(("ok %s" if got == want else "FAIL %s: got %r, expected %r")
           % ((name,) if got == want else (name, got, want)))
+print("done %d" % len(cases))
 PY
+ext_rc=$?
+ext_ok=0
+ext_done=
 while read -r ex_r ex_rest; do
     case $ex_r in
-    ok) ok ;;
+    ok) ok; ext_ok=$((ext_ok + 1)) ;;
+    done) ext_done=$ex_rest ;;
     *) not_ok "extract: $ex_r $ex_rest" ;;
     esac
 done < "$work/out"
-[ -s "$work/out" ] || not_ok "extract: no cases ran"
+if [ "$ext_rc" -eq 0 ] && [ "$ext_done" = "$ext_cases" ] &&
+        [ "$ext_ok" -eq "$ext_cases" ]; then ok
+else
+    not_ok "extract: status $ext_rc, done '$ext_done', $ext_ok of $ext_cases cases passed"
+    sed 's/^/    /' "$work/out"
+fi
 
 # a sparse game keeps its PICDIR numbers in the manifest, and a bad one
 # stops scripts/qpri-manifest with the diagnostic

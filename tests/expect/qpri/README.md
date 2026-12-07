@@ -17,7 +17,8 @@ message naming the game and the picture:
 - an entry in another volume;
 - a header that is cut short, lacks the `12 34` signature, or names
   another volume;
-- a payload that runs past the end of VOL.0.
+- a payload that runs past the end of VOL.0;
+- a VOL.0 that cannot be read, once a picture is present.
 
 The names `qpri0`, `qpri1`, ... are conveniences. A picture's identity
 is the SHA-256 of its exact payload, the bytes after its 5-byte VOL.0
@@ -103,8 +104,9 @@ To accept the change, in this order:
 - duplicate payloads, deterministic output, and the order the games are
   read in;
 - payloads moved within VOL.0;
-- extraction: sparse directories, and truncated directories, headers
-  and payloads, bad signatures and other volumes, each refused with its
+- extraction: sparse and full (256-entry) directories and offsets up to
+  0xFFFFF, accepted; truncated directories, headers and payloads, bad
+  signatures, other volumes and a missing VOL.0, each refused with its
   diagnostic;
 - reordered, changed, missing and added pictures, and a different
   revision;

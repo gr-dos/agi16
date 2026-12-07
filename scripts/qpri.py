@@ -48,7 +48,8 @@ def extract(fixtures=FIXTURES, games=GAMES):
     whole entries, or has more than 256; an entry in another volume
     (only VOL.0 is read); a header cut short, without the 12 34
     signature, or naming another volume; a payload that runs past the
-    end of VOL.0."""
+    end of VOL.0; a VOL.0 that cannot be read. VOL.0 is read only once a
+    picture is present."""
     pics = []
     for game in games:
         with open(os.path.join(fixtures, game, "PICDIR"), "rb") as f:
@@ -71,8 +72,13 @@ def extract(fixtures=FIXTURES, games=GAMES):
                 raise QpriError("%s: in VOL.%d; only VOL.0 is supported"
                                 % (where, b0 >> 4))
             if vol is None:
-                with open(os.path.join(fixtures, game, "VOL.0"), "rb") as f:
-                    vol = f.read()
+                try:
+                    with open(os.path.join(fixtures, game, "VOL.0"),
+                              "rb") as f:
+                        vol = f.read()
+                except OSError as e:
+                    raise QpriError("%s: cannot read VOL.0: %s"
+                                    % (where, e.strerror or e))
             off = (b0 & 0x0F) << 16 | b1 << 8 | b2
             head = vol[off:off + 5]
             if len(head) < 5:
