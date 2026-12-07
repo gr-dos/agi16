@@ -405,14 +405,15 @@ int debug_reply_next(unsigned *ax)
     return 0;
 }
 
-void debug_no_reply(void)
+void debug_no_reply(const char *what)
 {
     err_begin();
     err_str(debug_keys_path);
     err_str(": cycle ");
     err_uint(cur_cycle);
-    err_str(": a window waits for Enter or Esc, and the script has no "
-            "reply for it");
+    err_str(": ");
+    err_str(what);
+    err_str(", and the script has no reply for it");
     err_end(EXIT_USAGE);
 }
 

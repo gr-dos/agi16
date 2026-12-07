@@ -28,7 +28,7 @@ scripts in `scripts/` (`make-fixtures` so far):
 | Fixture | Exercises |
 |---|---|
 | `sound` family | PC speaker: `load.sound`, `sound`, `stop.sound`, the completion flag, gameplay continuing during sound; replacement, stop, room transition and exit during playback (HARDWARE.md) |
-| `pri` | small pictures with hand-authored expected priority maps, plus `show.pri.screen` for local oracle captures (ARCHITECTURE.md, "Oracles") |
+| `pri` | small pictures with hand-authored expected priority maps (`plines`, `pfill`, `ppens`, `pctrl`), the same with `show.pri.screen` (`prlines` ... `prctrl`), and the Questive pictures with `show.pri.screen` (`qpri0`-`qpri2`) for local oracle captures (ARCHITECTURE.md, "Oracles") |
 | `control` | `or` (`FC`) and `else` (`FE`), which the Questive fixtures do not use |
 | `words` | a dictionary with several letters and prefix compression (Questive's is empty) |
 | `big` | a 65,530-byte logic, so that the peak heap use passes 64 KiB |
@@ -196,8 +196,18 @@ ARCHITECTURE.md, "Test design".
       (the `sound` fixture family) and `/sndtest`, whose own voices
       cover a completion left pending at a replacement, which a game
       cannot make happen on purpose.*
-- [ ] Hand-written fixtures and their scripts: `sound` (done, with
-      `snd`), `pri`, `control`, malformed.
+- [x] Hand-written fixtures and their scripts: `sound` (done, with
+      `snd`), `pri`, `control`, malformed. *`control`, `words`, `big`
+      and most malformed cases came with the modules they test. `pri`
+      adds `PIC_CONTROL` (control lines bounding the priority fills,
+      `tests/expect/pics/pctrl.map`) and `show.pri.screen`: the `pr`
+      games show each hand-written picture's priority screen, checked
+      against its map (steps 245-257), and `qpri0`-`qpri2` the Questive
+      pictures', for local 2.936 captures. `prhide` shows it over a
+      picture drawn but not shown (step 263), and `prkeys` checks that
+      its key reaches no controller, v19 or ego (steps 264-269). The last malformed cases
+      (steps 258-262) load a picture, view or sound the game lacks, or
+      whose entry is `FF FF FF`, and map controller 50.*
 - [ ] Oracles: approved expected planes and captures, with the oracle
       recorded; local 2.936 and ScummVM comparisons, including note
       timing and the sound flag.

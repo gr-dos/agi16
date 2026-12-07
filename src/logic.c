@@ -51,6 +51,7 @@
 #define A_DRAW_PIC   25
 #define A_SHOW_PIC   26
 #define A_DISCARD_PIC 27
+#define A_SHOW_PRI_SCREEN 29
 #define A_LOAD_VIEW  30
 #define A_ANIMATE_OBJ 33
 #define A_DRAW       35
@@ -747,6 +748,29 @@ static int run(unsigned num, unsigned depth)
             break;
         case A_DISCARD_PIC:
             discard(pictures, vars[a[0]]);
+            break;
+        case A_SHOW_PRI_SCREEN:
+            /* The priority screen until a key is pressed (the AGI
+               Specs), then the picture again; with no display, nothing.
+               Its keys reach neither v19 nor the controllers (to be
+               confirmed against 2.936). The priority shown is the
+               buffer's, that of the last picture drawn. If that picture
+               has not been shown, the screen it replaces is kept and
+               put back, so that the picture stays unseen until show.pic
+               (ARCHITECTURE.md, "Picture changes"; agi16's policy until
+               2.936's is observed). */
+            if (with_video) {
+                int unshown = !obj_pic_shown;
+
+                if (unshown)
+                    gfx_keep();
+                gfx_show_priority(1);
+                input_wait_key();
+                if (unshown)
+                    gfx_put_kept();
+                else
+                    gfx_show_priority(0);
+            }
             break;
         case A_LOAD_VIEW:
             load(views, RES_VIEW, a[0]);

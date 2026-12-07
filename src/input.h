@@ -35,6 +35,13 @@ int input_controller(unsigned c);
    it is a usage error, since nothing else could answer. */
 int input_wait_reply(void);
 
+/* show.pri.screen's wait (the AGI Specs: until a key is pressed): the
+   keys already waiting are discarded, then any one key ends it, and
+   reaches neither v19 nor the controllers. With /keys, the script's
+   next reply line for this cycle is the key, any key; none is a usage
+   error. */
+void input_wait_key(void);
+
 /* The same, for a window that closes by itself when wait timer ticks
    have passed since start (v21): returns when they have, or at Enter or
    Esc. With /keys, a window with no reply waits the time out. */

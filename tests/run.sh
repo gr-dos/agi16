@@ -74,6 +74,8 @@ wdigit lunkact lunktest largs lskip lmid lback lor lnot lsaid"
 # Logics that pass the load-time scan but fail when run, in step order
 # from 80.
 runfail="rdeep rmsg rnoimp rnolog robj rhas"
+# and more from 258
+runfail2="rpicdir rviewdir rsnddir rctl rpicff"
 
 # Views that fail the load-time check, from step 150, and object games
 # that fail when run, from 170.
@@ -380,6 +382,26 @@ rem --- a speaker on before agi16, which never plays a sound, stays on
 state /break:speaker
 call run 240 /nogfx /cycles:10 /dump:SO.DMP sown
 state /restore
+rem --- control lines; priority screens
+call run 245 /nogfx /cycles:1 /dump:PC.DMP pctrl
+call run 246 /cycles:1 /capture:PCV.CAP pctrl
+call run 247 /cycles:1 /keys:KPL.TXT /capture:PRLE.CAP prlines
+call run 248 /cycles:1 /keys:KPF.TXT /capture:PRFE.CAP prfill
+call run 249 /cycles:1 /keys:KPP.TXT /capture:PRPE.CAP prpens
+call run 250 /cycles:1 /keys:KPC.TXT /capture:PRCE.CAP prctrl
+call run 251 /nogfx /cycles:1 /dump:PRV.DMP prctrl
+call run 252 /cycles:1 /errout /keys:KPN.TXT /dump:PRX.DMP prctrl
+call run 253 /cycles:1 /errout /keys:KPB.TXT prctrl
+call run 254 /cycles:1 /keys:KG0.TXT /dump:QP0.DMP qpri0
+call run 255 /cycles:1 /keys:KG1.TXT /dump:QP1.DMP qpri1
+call run 256 /cycles:1 /keys:KG2.TXT /dump:QP2.DMP qpri2
+call run 263 /cycles:2 /keys:KPH.TXT /dump:PH.DMP prhide
+call run 264 /cycles:2 /keys:KPK1.TXT /dump:PK1.DMP prkeys
+call run 265 /cycles:2 /keys:KPK2.TXT /dump:PK2.DMP prkeys
+call run 266 /cycles:2 /keys:KPK3.TXT /dump:PK3.DMP prkeys
+call run 267 /cycles:2 /keys:KPK4.TXT /dump:PK4.DMP prkeys
+call run 268 /cycles:2 /keys:KPK5.TXT /dump:PK5.DMP prkeys
+call run 269 /cycles:2 /keys:KPK6.TXT /dump:PK6.DMP prkeys
 EOS
 # The text scripts: a capture of each window while it waits, then its
 # reply. KT's first reply ("a") is ignored, and the dump and capture
@@ -433,6 +455,29 @@ cat > KV.TXT <<'EOS'
 EOS
 printf '3 reply esc\n4 dump\n5 reply esc\n6 dump\n7 reply enter\n' > KQ2.TXT
 printf '1 reply enter\n2 reply enter\n' > KU.TXT
+# The priority screen scripts: show.pri.screen waits in cycle 1; its
+# screen is captured, then any key ends it. KPN has no reply for it,
+# KPB gives Ctrl-Break.
+for kp in L F P C M; do
+    printf '1 capture PR%s.CAP\n1 reply 32 57\n' $kp > KP$kp.TXT
+done
+printf '1 dump\n' > KPN.TXT
+printf '1 reply break\n' > KPB.TXT
+# prhide: the screen and the buffer before, during and after
+printf '1 dump\n1 capture PH1.CAP\n2 capture PH2.CAP\n2 reply 32 57\n2 capture PH3.CAP\n' > KPH.TXT
+# prkeys: show.pri.screen ended by key a (mapped to controller 5), then
+# by up (ego's direction); then each given as an ordinary key first, so
+# that the same checks are seen to catch it
+printf '2 reply 97 30\n' > KPK1.TXT
+printf '2 reply up\n' > KPK2.TXT
+printf '2 key 97 30\n2 reply 32 57\n' > KPK3.TXT
+printf '2 key up\n2 reply 32 57\n' > KPK4.TXT
+# b, mapped to nothing, for v19 (a mapped key does not reach it)
+printf '2 reply 98 48\n' > KPK5.TXT
+printf '2 key 98 48\n2 reply 32 57\n' > KPK6.TXT
+for kq in 0 1 2; do
+    printf '1 capture QP%s.CAP\n1 reply 97 30\n1 dump\n' $kq > KG$kq.TXT
+done
 printf '2 reply enter\n3 reply enter\n' > KL.TXT
 # The sound scripts. Each first dumps in cycle 1, before a sound starts:
 # creating the dump file can take tens of ticks, while notes go on.
@@ -454,6 +499,11 @@ for case in $runfail; do
     step=$((step + 1))
 done
 printf 'call run 86 /check /errout bad\\lbigsaid\n' >> ega.bat
+step=258
+for case in $runfail2; do
+    printf 'call run %d /nogfx /cycles:2 /errout bad\\%s\n' "$step" "$case" >> ega.bat
+    step=$((step + 1))
+done
 step=150
 for case in $badviews; do
     printf 'call run %d /check /errout bad\\%s\n' "$step" "$case" >> ega.bat
@@ -510,6 +560,8 @@ call run 237 /sndtest
 call run 238 /cycles:40 /dump:MS.DMP ssnd
 call run 243 /cycles:5 /keys:KS6.TXT /dump:MX.DMP stext
 call run 244 /nogfx /cycles:7 /keys:KS7.TXT /dump:MA.DMP ssnd
+rem --- a priority screen on the 8086
+call run 257 /cycles:1 /keys:KPM.TXT /capture:PRME.CAP prctrl
 EOS
 
 # dosbox MACHINE BATCH [-set SETTING]...
@@ -517,14 +569,14 @@ EOS
 # the TERM signal, so KILL follows 10 seconds later (the steps not run
 # then fail as missing).
 dosbox() {
-    machine=$1
-    batch=$2
+    db_machine=$1
+    db_batch=$2
     shift 2
     SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -k 10 300 \
         "$DOSBOX" -defaultconf -silent -nogui -nomenu \
-        -set "cpu cycles=max" -set "dosbox machine=$machine" "$@" \
+        -set "cpu cycles=max" -set "dosbox machine=$db_machine" "$@" \
         -c "mount c \"$work\"" -c "c:" \
-        -c "$batch" -c "exit" >>dosbox.log 2>&1
+        -c "$db_batch" -c "exit" >>dosbox.log 2>&1
 }
 
 dosbox svga_s3 ega.bat
@@ -535,111 +587,16 @@ dosbox ega min.bat -set "cpu cputype=8086" -set "cpu cycles=300" \
 # ------------------------------------------------------------------
 # checks
 
-ok()     { pass=$((pass + 1)); }
-note()   { echo "note: $*"; }
-not_ok() { echo "FAIL: $*"; fail=$((fail + 1)); }
-
-# check NAME COMMAND...
-check() {
-    name=$1
-    shift
-    if "$@"; then ok; else not_ok "$name"; fi
-}
-
-# status FILE: the exit status rc.bat recorded in FILE, or nothing
-status() {
-    tr -d ' \r' 2>/dev/null < "$1" | sed 's/^rc//'
-}
-
-# record_ok FILE: succeeds if FILE is a complete state record: exactly
-# the nine lines state.exe prints, in order, each in its format, with a
-# measured PIT reload (a multiple of 1,024 from 1,024 to 65,536, never
-# "failed"). Otherwise prints why.
-record_ok() {
-    tr -d '\r' 2>/dev/null < "$1" | awk -v file="$1" '
-        function bad(why) { print file ": " why; failed = 1; exit 1 }
-        { line[NR] = $0 }
-        END {
-            if (failed) exit 1
-            if (NR != 9) bad("has " NR " lines, not 9")
-            h = "[0-9A-F][0-9A-F][0-9A-F][0-9A-F]"
-            if (line[1] !~ /^video mode: [0-9]+$/) bad("line 1: " line[1])
-            split("08 09 1C 23 24", v, " ")
-            for (i = 1; i <= 5; i++)
-                if (line[i + 1] !~ ("^int " v[i] ": " h ":" h "$"))
-                    bad("line " i + 1 ": " line[i + 1])
-            if (line[7] !~ /^pit reload: [0-9]+$/) bad("line 7: " line[7])
-            r = substr(line[7], 13) + 0
-            if (r < 1024 || r > 65536 || r % 1024 != 0)
-                bad("line 7: " line[7])
-            if (line[8] !~ /^speaker: [0-3]$/) bad("line 8: " line[8])
-            if (line[9] !~ /^free memory: [0-9]+ paragraphs$/)
-                bad("line 9: " line[9])
-        }'
-}
-
-# states_ok BEFORE AFTER BEFORE-STATUS AFTER-STATUS: succeeds if state.exe
-# exited with 0 both times, both records are complete (record_ok), and
-# they are identical. Otherwise sets why.
-states_ok() {
-    why=
-    for f in "$3" "$4"; do
-        s=$(status "$f")
-        if [ "$s" != 0 ]; then
-            why="state.exe exited with ${s:-nothing recorded} ($f)"
-            return 1
-        fi
-    done
-    for f in "$1" "$2"; do
-        if ! out=$(record_ok "$f"); then
-            why="incomplete state record: $out"
-            return 1
-        fi
-    done
-    if ! cmp -s "$1" "$2"; then
-        why="machine state changed:
-$(diff "$1" "$2" | sed 's/^/    /')"
-        return 1
-    fi
-}
-
-# rc STEP EXPECTED-STATUS
-# Checks the exit status, and that the machine state after the step is
-# valid and the same as before it.
-rc() {
-    got=$(status "R$1.TXT")
-    if [ "$got" = "$2" ]; then
-        ok
-    else
-        not_ok "step $1: exit status ${got:-missing}, expected $2"
-    fi
-    if states_ok "S$1A.TXT" "S$1B.TXT" "R$1A.TXT" "R$1B.TXT"; then
-        ok
-    else
-        not_ok "step $1: $why"
-    fi
-}
-
-# rejects NAME BEFORE AFTER BEFORE-STATUS AFTER-STATUS: states_ok must
-# fail for these
-rejects() {
-    name=$1
-    shift
-    if states_ok "$@"; then
-        not_ok "harness: accepted $name"
-    else
-        ok
-    fi
-}
+. "$top/tests/checks.sh"
 
 # baseline STEP: the state before STEP is the BIOS's own: text mode 3,
 # the PIT at 18.2 Hz, the speaker off
 baseline() {
-    for want in 'video mode: 3' 'pit reload: 65536' 'speaker: 0'; do
-        if tr -d '\r' 2>/dev/null < "S$1A.TXT" | grep -qx "$want"; then
+    for bl_want in 'video mode: 3' 'pit reload: 65536' 'speaker: 0'; do
+        if tr -d '\r' 2>/dev/null < "S$1A.TXT" | grep -qx "$bl_want"; then
             ok
         else
-            not_ok "step $1: the state before it does not have '$want'"
+            not_ok "step $1: the state before it does not have '$bl_want'"
         fi
     done
 }
@@ -647,13 +604,13 @@ baseline() {
 # breaks N FIELD: the harness noticed state /break: the records XNA and
 # XNB differ in FIELD's line and nowhere else
 breaks() {
-    lines=$(diff "X$1A.TXT" "X$1B.TXT" | grep '^[<>]')
-    if [ "$(printf '%s\n' "$lines" | grep -c "^[<>] $2: ")" = 2 ] &&
-       [ "$(printf '%s\n' "$lines" | wc -l)" = 2 ]; then
+    br_lines=$(diff "X$1A.TXT" "X$1B.TXT" | grep '^[<>]')
+    if [ "$(printf '%s\n' "$br_lines" | grep -c "^[<>] $2: ")" = 2 ] &&
+       [ "$(printf '%s\n' "$br_lines" | wc -l)" = 2 ]; then
         ok
     else
         not_ok "harness: state /break did not change only '$2'"
-        printf '%s\n' "$lines" | sed 's/^/    /'
+        printf '%s\n' "$br_lines" | sed 's/^/    /'
     fi
 }
 
@@ -689,17 +646,6 @@ baseline 1
 baseline 20
 baseline 30
 
-# expect STEP < expected-lines; compares ON.TXT with CRs removed
-expect() {
-    tr -d '\r' 2>/dev/null < "O$1.TXT" > got.txt
-    cat > want.txt
-    if cmp -s got.txt want.txt; then
-        ok
-    else
-        not_ok "step $1: output differs"
-        diff want.txt got.txt | sed 's/^/    /'
-    fi
-}
 
 # blank_capture STEP FILE: a capture of a screen with nothing drawn
 blank_capture() {
@@ -1147,16 +1093,6 @@ fi
 # objects: the state worked out by hand, and the planes in
 # tests/expect/objs (its README gives the rules, including the skipped
 # first step)
-obj_expect() {
-    s=$1
-    d=$2
-    shift 2
-    if out=$(python3 -I "$top/scripts/check-dump" --expect "$work/$d" "$@" 2>&1); then
-        ok
-    else
-        not_ok "step $s: $out"
-    fi
-}
 for s in "130 oright O0" "131 oleft O1" "132 oup O2" "133 odown O3" \
          "134 oplace O4" "135 ocontrol8 O5" "136 ocontrol40 O6" \
          "137 opri O7" "138 ocontact O8" "139 oroom O9" "142 ohide OH" \
@@ -1192,8 +1128,8 @@ map_capture 148 objs/onoshow2-screen ON2.CAP
 # heap holds the same in obig as in osmall
 rc 166 0
 rc 167 0
-hb=$(tr -d '\r' < O166.TXT | sed -n 's/^heap in use: //p')
-hs=$(tr -d '\r' < O167.TXT | sed -n 's/^heap in use: //p')
+hb=$(tr -d '\r' 2>/dev/null < O166.TXT | sed -n 's/^heap in use: //p')
+hs=$(tr -d '\r' 2>/dev/null < O167.TXT | sed -n 's/^heap in use: //p')
 if [ -n "$hb" ] && [ "$hb" = "$hs" ]; then
     ok
 else
@@ -1342,14 +1278,14 @@ done
 # line, NAGI).
 # window STEP DUMP CAP COL ROW LINE...
 window() {
-    s=$1
-    d=$2
-    c=$3
+    wn_step=$1
+    wn_dump=$2
+    wn_cap=$3
     shift 3
-    if out=$(python3 -I "$top/scripts/check-captures" --window "$work/$d" "$work/G.FNT" "$work/$c" "$@" 2>&1); then
+    if wn_out=$(python3 -I "$top/scripts/check-captures" --window "$work/$wn_dump" "$work/G.FNT" "$work/$wn_cap" "$@" 2>&1); then
         ok
     else
-        not_ok "step $s: $out"
+        not_ok "step $wn_step: $wn_out"
     fi
 }
 # 211: hello's greeting, 13 wide, 1 line: cell (13,11); Enter, then its
@@ -1652,6 +1588,88 @@ rc 240 0
 expect 240 < /dev/null
 check "step 240: the speaker on before" grep -q '^speaker: 3' S240A.TXT
 obj_expect 240 SO.DMP@+ f209=1 snd.num=65535 snd.speaker=3
+# 245-246: control lines bound the priority fills, not the visual one
+rc 245 0
+expect 245 < /dev/null
+map_check 245 pctrl PC.DMP
+rc 246 0
+expect 246 < /dev/null
+map_capture 246 pctrl PCV.CAP
+# map_pri_capture STEP MAP|DUMP CAPTURE: a capture of a priority screen
+map_pri_capture() {
+    pc_step=$1
+    pc_cap=$3
+    case $2 in
+    *.DMP*) set -- --pri-dump "$work/$2" ;;
+    *) set -- --pri-map "$(map_path "$2")" ;;
+    esac
+    if out=$(python3 -I "$top/scripts/check-captures" "$@" "$work/$pc_cap" 2>&1); then
+        ok
+    else
+        not_ok "step $pc_step: $out"
+    fi
+}
+# 247-250, 257 (the 8086): show.pri.screen shows each hand-written
+# picture's priority plane as its map has it, until a key; then the
+# picture is back on the screen
+for pr in "247 lines L" "248 fill F" "249 pens P" "250 ctrl C" "257 ctrl M"; do
+    set -- $pr
+    rc "$1" 0
+    expect "$1" < /dev/null
+    map_pri_capture "$1" "p$2" "PR$3.CAP"
+    map_capture "$1" "p$2" "PR$3E.CAP"
+done
+# 251: with no display, show.pri.screen does nothing and waits for
+# nothing
+rc 251 0
+expect 251 < /dev/null
+map_check 251 pctrl PRV.DMP
+# 252: a key script with no reply for it; 253: Ctrl-Break while it waits
+rc 252 1
+expect 252 <<'EOS'
+agi16: KPN.TXT: cycle 1: show.pri.screen waits for a key, and the script has no reply for it
+EOS
+rc 253 4
+expect 253 <<'EOS'
+agi16: stopped by Ctrl-Break
+EOS
+# 254-256: the Questive pictures' priority screens (qpri0-2), against
+# agi16's own dumps of them: these check the display of the priority
+# plane only; the oracle for the planes is a local capture of 2.936
+# running the same games (docs/ARCHITECTURE.md, "Oracles")
+for qp in 0 1 2; do
+    rc $((254 + qp)) 0
+    expect $((254 + qp)) < /dev/null
+    map_pri_capture $((254 + qp)) QP$qp.DMP@+ QP$qp.CAP
+done
+# 263: show.pri.screen over a picture drawn but not shown (prhide): the
+# buffer holds pfill throughout and the screen shows plines before and
+# after; the priority screen is the buffer's, pfill's
+rc 263 0
+expect 263 < /dev/null
+map_check 263 pfill PH.DMP@1
+map_capture 263 plines PH1.CAP
+map_pri_capture 263 pfill PH2.CAP
+map_capture 263 plines PH3.CAP
+map_check 263 pfill PH.DMP@+
+# 264-269: the key that ends show.pri.screen sets no controller (264,
+# a, mapped to controller 5), leaves ego's direction alone and ego
+# still (265, up), and does not reach v19 (268, b, mapped to nothing),
+# where the same keys given as ordinary keys do (266, 267, 269), as
+# seen in the same cycle. FLAGS: f210 (controller 5), f211 (v19 not 0)
+# and f212 (v6 not 0).
+for pk in "264 1 0 0 0 o0.dir=0 o0.x=20 o0.y=100" \
+          "265 2 0 0 0 o0.dir=0 o0.x=20 o0.y=100" \
+          "266 3 1 0 0" "267 4 0 0 1 o0.dir=1" \
+          "268 5 0 0 0 o0.dir=0 o0.x=20 o0.y=100" "269 6 0 1 0"; do
+    set -- $pk
+    pk_step=$1 pk_dump=PK$2.DMP@+
+    pk_flags="f210=$3 f211=$4 f212=$5"
+    shift 5
+    rc $pk_step 0
+    expect $pk_step < /dev/null
+    obj_expect $pk_step $pk_dump $pk_flags "$@"
+done
 # 219: a reply that no window took (hello waits only in cycle 2)
 rc 219 1
 expect 219 <<'EOS'
@@ -1795,6 +1813,11 @@ EOS
     rhas)     printf '%s\n' 'agi16: logic 0, offset 0x0003: test command has is not implemented yet' ;;
     lbigsaid) printf '%s\n' 'agi16: logic 0, offset 0xFF79: the arguments run past the end of the bytecode' ;;
     robj)     printf '%s\n' 'agi16: logic 0, offset 0x0000: animate.obj: object 20 does not exist' ;;
+    rpicdir)  printf '%s\n' 'agi16: picture 5: not in PICDIR' ;;
+    rviewdir) printf '%s\n' 'agi16: view 5: not in VIEWDIR' ;;
+    rsnddir)  printf '%s\n' 'agi16: sound 5: not in SNDDIR' ;;
+    rctl)     printf '%s\n' 'agi16: logic 0, offset 0x0000: set.key: controller 50 does not exist' ;;
+    rpicff)   printf '%s\n' 'agi16: picture 0: not in PICDIR' ;;
     wordoff)  printf '%s\n' 'agi16: bad\wordoff\WORDS.TOK: the offset of letter 0 is not within the file' ;;
     esac
 }
@@ -1818,6 +1841,14 @@ rc 86 2
 expect 86 <<EOS
 $(malformed_expect lbigsaid)
 EOS
+step=258
+for case in $runfail2; do
+    rc $step 2
+    expect $step <<EOS
+$(malformed_expect "$case")
+EOS
+    step=$((step + 1))
+done
 # the same run-time error in mode 0Dh: the message in text mode, and the
 # mode restored (the state check)
 rc 18 2

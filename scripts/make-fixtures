@@ -18,10 +18,23 @@ docs/COVERAGE.md.
             /nogfx /trace
     pace    logic 0 only sets v10 to 2: the timer's pacing at XT speed,
             with nothing else to slow a cycle down
-    plines, pfill, ppens
-            a picture each (PIC_LINES, PIC_FILL, PIC_PENS), drawn and
-            shown by logic 0, for the hand-authored expected maps in
-            tests/expect/pics/
+    plines, pfill, ppens, pctrl
+            a picture each (PIC_LINES, PIC_FILL, PIC_PENS, PIC_CONTROL),
+            drawn and shown by logic 0, for the hand-authored expected
+            maps in tests/expect/pics/
+    prlines, prfill, prpens, prctrl
+            the same pictures, then show.pri.screen (SHOW_PRI_0), whose
+            screen is checked against the maps' priority planes
+    prhide, prkeys
+            show.pri.screen over a picture drawn but not shown, and with
+            keys that would move ego or set a controller (OBJ_GAMES)
+    qpri0, qpri1, qpri2
+            the Questive fixtures' pictures (each once) with the same
+            logic: run under 2.936 or ScummVM, they show the priority
+            screen to be captured locally as the oracle for the
+            fixtures' priority planes (docs/ARCHITECTURE.md, "Oracles").
+            They are built from tests/fixtures, which are under
+            LICENSE.questive
     pnoshow, pshow
             PIC_LINES drawn and shown, then PIC_FILL drawn, and in pshow
             shown: the logical state against what is on the screen
@@ -157,6 +170,7 @@ def draw_pic(v):
 
 
 SHOW_PIC = b"\x1a"
+SHOW_PRI_SCREEN = b"\x1d"
 RETURN = b"\x00"
 
 # Pictures (the AGI Specs, chapter 7). The expected visual and priority
@@ -196,6 +210,25 @@ PIC_PENS = bytes([
     0xF9, 0x13, 0xFA, 0, 0,             # rectangle 3, kept inside
     0xF9, 0x11, 0xFA, 159, 167,         # rectangle 1, kept inside
     0xF9, 0x23, 0xFA, 0x10, 80, 80,     # splatter circle 3, texture 10h
+    0xFF,
+])
+
+# Control lines (priorities 0-3) and the fills they bound, in straight
+# lines only. The priority-only fills stop at every priority but red,
+# the visual-only fill does not see the priority screen at all.
+PIC_CONTROL = bytes([
+    0xF1, 0xF2, 0x00,                   # priority 0 only: a box
+    0xF6, 10, 10, 40, 10, 40, 30, 10, 30, 10, 10,
+    0xF2, 0x01, 0xF6, 10, 20, 40, 20,   # priority 1: across it
+    0xF2, 0x02, 0xF6, 25, 20, 25, 30,   # priority 2: halving its bottom
+    0xF2, 0x03,                         # priority 3: a second box
+    0xF6, 60, 10, 80, 10, 80, 30, 60, 30, 60, 10,
+    0xF2, 0x09, 0xF8, 20, 15,           # the top half
+    0xF2, 0x0A, 0xF8, 15, 25,           # the bottom left quarter
+    0xF2, 0x0B, 0xF8, 70, 20,           # the second box
+    0xF2, 0x05, 0xF8, 10, 10,           # on a control line: nothing
+    0xF0, 0x0E, 0xF3, 0xF8, 30, 25,     # visual only: everything
+    0xF1, 0xF2, 0x0C, 0xF8, 100, 100,   # priority only: the rest
     0xFF,
 ])
 
@@ -531,6 +564,23 @@ OBJ_GAMES = {
     # be the same.
     "obig": ([OPIC_BLANK], room_change(room(0, (0, 10, 150), view=2))),
     "osmall": ([OPIC_BLANK], room_change(room(0, (0, 10, 150)))),
+    # show.pri.screen in cycle 2 over picture 1 (PIC_FILL) drawn but
+    # not shown, with picture 0 (PIC_LINES) on the screen
+    "prhide": ([PIC_LINES, PIC_FILL],
+               timeline({1: assignn(30, 0) + load_pic(30) + draw_pic(30)
+                         + SHOW_PIC + assignn(31, 1) + load_pic(31)
+                         + draw_pic(31),
+                         2: SHOW_PRI_SCREEN})),
+    # show.pri.screen in cycle 2 with ego drawn and key a mapped to
+    # controller 5; then, in the same cycle, f210 records controller 5,
+    # f211 v19 not 0, and f212 v6 (ego's direction) not 0
+    "prkeys": ([OPIC_BLANK],
+               timeline({1: room(0, (0, 20, 100)) + set_key(97, 0, 5)
+                         + assignn(10, 1),
+                         2: SHOW_PRI_SCREEN
+                         + IF(controller(5), set_flag(210))
+                         + IF(NOT(equaln(19, 0)), set_flag(211))
+                         + IF(NOT(equaln(6, 0)), set_flag(212))})),
     "ikeys": ([OPIC_BLANK],
               timeline({1: room(0, (0, 20, 100)) + IKEYS + assignn(10, 1)})
               + IKEYS_CYCLE),
@@ -635,6 +685,36 @@ TEXT_GAMES = {
 # Logic 0 of the picture games: draw picture 0 and show it
 SHOW_PICTURE_0 = (assignn(30, 0) + load_pic(30) + draw_pic(30) + SHOW_PIC
                   + RETURN)
+
+# The pri games: picture 0 drawn and shown, then its priority screen
+# until a key is pressed
+SHOW_PRI_0 = SHOW_PICTURE_0[:-1] + SHOW_PRI_SCREEN + RETURN
+
+
+def questive_pictures():
+    """The Questive fixtures' pictures (tests/fixtures), each once: the
+    pictures of the qpri games"""
+    top = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                       "tests", "fixtures")
+    pics = []
+    for name in ("room", "ego", "world"):
+        with open(os.path.join(top, name, "PICDIR"), "rb") as f:
+            picdir = f.read()
+        with open(os.path.join(top, name, "VOL.0"), "rb") as f:
+            vol = f.read()
+        for i in range(0, len(picdir), 3):
+            b0, b1, b2 = picdir[i:i + 3]
+            if b0 >> 4 != 0:
+                die("%s: a picture outside VOL.0" % name)
+            off = (b0 & 0x0F) << 16 | b1 << 8 | b2
+            if vol[off:off + 3] != b"\x12\x34\x00":
+                die("%s: no VOL.0 header at 0x%X" % (name, off))
+            n = int.from_bytes(vol[off + 3:off + 5], "little")
+            pic = vol[off + 5:off + 5 + n]
+            if pic not in pics:
+                pics.append(pic)
+    return pics
+
 
 # pnoshow and pshow: picture 0 drawn and shown, then picture 1 drawn
 DRAW_1 = assignn(31, 1) + load_pic(31) + draw_pic(31)
@@ -909,9 +989,14 @@ def main():
     for name, (pics, code, msgs) in TEXT_GAMES.items():
         game(os.path.join(out, name), [logic(code + RETURN, msgs)],
              words_tok([]), pics, OBJ_VIEWS)
-    for name, pic in (("plines", PIC_LINES), ("pfill", PIC_FILL),
-                      ("ppens", PIC_PENS)):
-        game(os.path.join(out, name), [logic(SHOW_PICTURE_0)],
+    for name, pic in (("lines", PIC_LINES), ("fill", PIC_FILL),
+                      ("pens", PIC_PENS), ("ctrl", PIC_CONTROL)):
+        game(os.path.join(out, "p" + name), [logic(SHOW_PICTURE_0)],
+             words_tok([]), [pic])
+        game(os.path.join(out, "pr" + name), [logic(SHOW_PRI_0)],
+             words_tok([]), [pic])
+    for i, pic in enumerate(questive_pictures()):
+        game(os.path.join(out, "qpri%d" % i), [logic(SHOW_PRI_0)],
              words_tok([]), [pic])
 
 

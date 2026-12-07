@@ -155,7 +155,7 @@ int input_wait_reply(void)
         for (;;) {
             drain();
             if (!debug_reply_next(&ax))
-                debug_no_reply();
+                debug_no_reply("a window waits for Enter or Esc");
             if ((r = reply(ax)) >= 0)
                 return r;
         }
@@ -166,6 +166,27 @@ int input_wait_reply(void)
     for (;;)
         if (kbd_ready() && (r = reply(kbd_get())) >= 0)
             return r;
+}
+
+void input_wait_key(void)
+{
+    unsigned ax;
+
+    if (debug_keys_path != NULL) {
+        drain();
+        if (!debug_reply_next(&ax))
+            debug_no_reply("show.pri.screen waits for a key");
+        if (ax == 0)
+            err_break();
+        return;
+    }
+    while (kbd_ready())                 /* the keys already waiting */
+        if (kbd_get() == 0)
+            err_break();
+    while (!kbd_ready())
+        ;
+    if (kbd_get() == 0)
+        err_break();
 }
 
 void input_wait_reply_until(unsigned long start, unsigned long wait)

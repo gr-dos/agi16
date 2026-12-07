@@ -104,6 +104,7 @@ check:
 	  || { echo "src/cmdtab.c is out of date: make cmdtab" >&2; exit 1; }
 	sh tests/host/tables.sh
 	sh tests/host/dumps.sh
+	sh tests/host/harness.sh
 	cd tests/fixtures && sha256sum --quiet -c SHA256SUMS
 	python3 -I scripts/agi-opcodes $(addprefix tests/fixtures/,$(FIXTURES)) \
 	  | diff -u tests/fixtures/opcodes.tsv -

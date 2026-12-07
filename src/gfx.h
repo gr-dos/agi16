@@ -58,6 +58,24 @@ void gfx_dirty_clear(void);
    no display (/nogfx), only forgets them. */
 void gfx_flush(void);
 
+/* show.pri.screen: on, the whole game area is redrawn showing each
+   pixel's priority (priority n as colour n) instead of its colour, and
+   so is every later flush; off, it is redrawn as it is. With no display
+   (/nogfx), the dirty rectangles are only forgotten. Like every flush,
+   it leaves an open text window alone: a window that stays open (f15)
+   stays on the screen over the priority screen, agi16's behaviour until
+   2.936's is observed. */
+void gfx_show_priority(int on);
+
+/* The game area as the screen shows it, kept in video memory that is
+   never displayed (no heap), and put back: for show.pri.screen over a
+   picture drawn but not shown, so that dismissing it shows the picture
+   that was shown, not the buffer's. gfx_put_kept also ends
+   gfx_show_priority and forgets the dirty rectangles, as draw.pic does.
+   With no display, gfx_keep does nothing. */
+void gfx_keep(void);
+void gfx_put_kept(void);
+
 /* Draws s in video memory only, in the ROM 8x8 font, from text cell
    (col, row), in colours fg on bg; characters past column 39 are not
    drawn. */

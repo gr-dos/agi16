@@ -52,6 +52,9 @@ static unsigned char plane_hi[4][256], plane_lo[4][256];
 /* A row's pair indices, worked out once for all four planes */
 static unsigned char pairs[GFX_W / 2];
 
+/* show.pri.screen: the blit shows the priority nibble, not the visual */
+static unsigned char show_pri;
+
 static struct rect {
     unsigned char x0, y0, x1, y1;       /* x1 and y1 exclusive */
 } rects[GFX_RECTS];
@@ -184,8 +187,13 @@ static void blit(unsigned x0, unsigned y0, unsigned x1, unsigned y1)
         const unsigned char __far *s = gfx_buf + gfx_row[y] + x0;
         unsigned off = (GFX_TOP + y) * LINE_BYTES + x0 / 4;
 
-        for (i = 0; i < n; i++, s += 2)
-            pairs[i] = (unsigned char)((s[0] << 4 & 0xF0) | (s[1] & 0x0F));
+        if (show_pri)
+            for (i = 0; i < n; i++, s += 2)
+                pairs[i] = (unsigned char)((s[0] & 0xF0) | (s[1] >> 4));
+        else
+            for (i = 0; i < n; i++, s += 2)
+                pairs[i] = (unsigned char)((s[0] << 4 & 0xF0) |
+                                           (s[1] & 0x0F));
         for (p = 0; p < 4; p++) {
             const unsigned char *hi = plane_hi[p], *lo = plane_lo[p];
             unsigned char __far *d = VMEM_W(off);
@@ -383,6 +391,49 @@ void gfx_flush(void)
             blit_around(rects[i].x0, rects[i].y0, rects[i].x1, rects[i].y1);
     nrects = 0;
     all_dirty = 0;
+}
+
+void gfx_show_priority(int on)
+{
+    show_pri = (unsigned char)(on != 0);
+    gfx_dirty_all();
+    gfx_flush();
+}
+
+/* Where gfx_keep puts the game area: past mode 0Dh's 8,000 bytes a
+   plane, on page 1, which no EGA lacks (64 KB is 16 KB a plane), and is
+   never displayed */
+#define KEEP_OFF    0x2000
+#define AREA_OFF    (GFX_TOP * LINE_BYTES)
+#define AREA_BYTES  (GFX_H * LINE_BYTES)
+
+/* Copies n bytes of all four planes within video memory through the
+   latches (write mode 1): each read loads them, each write stores them */
+static void latch_copy(unsigned dst, unsigned src, unsigned n)
+{
+    volatile unsigned char __far *s = VMEM(src), *d = VMEM(dst);
+
+    vid_outw(GC, 0x0105);               /* write mode 1 */
+    while (n-- != 0) {
+        latch_sink = *s++;
+        *d++ = 0;                       /* the value is not used */
+    }
+    vid_outw(GC, 0x0005);               /* write mode 0, as the BIOS sets */
+}
+
+void gfx_keep(void)
+{
+    if (machine_changed & MC_VIDEO)
+        latch_copy(KEEP_OFF, AREA_OFF, AREA_BYTES);
+}
+
+void gfx_put_kept(void)
+{
+    show_pri = 0;
+    nrects = 0;
+    all_dirty = 0;
+    if (machine_changed & MC_VIDEO)
+        latch_copy(AREA_OFF, KEEP_OFF, AREA_BYTES);
 }
 
 void gfx_text(unsigned col, unsigned row, const char *s,

@@ -93,6 +93,11 @@ described as a clean-room implementation.
   revision `ccbdf8e`. Questive's `docs/provenance.md` records the tutorial
   pictures and views as original works made for Questive, under MIT.
   Questive's license is kept as `tests/fixtures/LICENSE.questive`.
+  `scripts/make-fixtures` copies their pictures, unchanged, into the
+  `qpri` games it builds at test time, which are never committed; the
+  logic beside them is agi16's own.
+- `show.pri.screen` follows the AGI Specs' description alone (no NAGI
+  code was read for it); what 2.936 does is to be observed.
 - AGI fan games are generally marked "freeware" with no license. Use them
   only for local testing, never in the repository or in CI, unless the
   author gives written permission.

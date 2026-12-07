@@ -258,6 +258,22 @@ RUN_CASES = [
     ("rhas", F.IF(F.isset(5) + F.has(0), F.RETURN)),  # has, evaluated
 ]
 
+# More, from step 258: resources a command loads that the game lacks,
+# and a controller past the last
+RUN_CASES_2 = [
+    ("rpicdir", F.assignn(30, 5) + F.load_pic(30)),   # no picture 5
+    ("rviewdir", F.load_view(5)),                     # no view 5
+    ("rsnddir", F.load_sound(5)),                     # no sound 5
+    ("rctl", F.set_key(97, 30, 50)),                  # controller 50
+]
+
+
+def empty_entry(g):
+    """load.pic(v30) of picture 0, whose PICDIR entry is FF FF FF (no
+    picture)"""
+    logic_game(F.assignn(30, 0) + F.load_pic(30))(g)
+    write(os.path.join(g, "PICDIR"), b"\xff\xff\xff")
+
 
 # Pictures that fail the load-time check (/check), each the picture 0 of
 # a game whose logic only returns
@@ -363,7 +379,9 @@ CASES = [
     ("wprefix", "words", words_prefix),
     ("wlong", "words", words_long),
     ("wdigit", "words", words_digit),
-] + [(name, None, logic_game(code)) for name, code in SCAN_CASES + RUN_CASES] \
+] + [(name, None, logic_game(code))
+     for name, code in SCAN_CASES + RUN_CASES + RUN_CASES_2] \
+  + [("rpicff", None, empty_entry)] \
   + [(name, None, picture_game(pic)) for name, pic in PIC_CASES] \
   + [(name, None, view_game(v)) for name, v in VIEW_CASES] \
   + [(name, None, object_game(code, pic)) for name, code, pic in OBJ_CASES]
