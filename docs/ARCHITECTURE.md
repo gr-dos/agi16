@@ -713,6 +713,13 @@ used recorded beside them. Those for the `qpri` games go into
 `tests/expect/qpri/` under their picture's hash
 (`tests/expect/qpri/README.md`).
 
+The oracle runs themselves are in ORACLES.md. `scripts/oracle-compare`
+runs the scenarios under agi16 and under ScummVM, or 2.936 under
+DOSBox-X, with keys at set times. Screenshots are grabbed from the
+interpreter's window and decoded into captures (`scripts/shot-decode`),
+then compared with agi16's captures and the hand-authored maps
+(`scripts/cap-diff`).
+
 ### Kinds of test
 
 1. **Resource and decoding tests**: loading, decryption, and parsing

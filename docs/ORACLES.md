@@ -1,0 +1,274 @@
+# Oracle comparisons
+
+How agi16's screens are compared with those of independent interpreters,
+run locally as black boxes (issue #21; MILESTONE-1.md, "Oracles"): the
+tools, the scenarios, how to run them under ScummVM and under Sierra's
+2.936, what can and cannot be observed this way, and the results so
+far.
+
+The rules are those of LICENSE-PROVENANCE.md:
+
+- 2.936 and ScummVM are run as black boxes: only what they show on the
+  screen for given keys is used. Nothing here reads, disassembles or
+  instruments either program.
+- No Sierra interpreter or game file is committed, cached or copied into
+  a tool's output. The Sierra run uses a temporary directory, deleted
+  afterwards, and its record names the interpreter's files by SHA-256
+  only.
+- agi16's own output is never the expected answer. The tools compare
+  agi16 with the oracle. Where both agree, that is evidence for a person
+  to review. It is not an approval.
+- An observation is recorded only after it has been made, with the run
+  that made it. Behaviour that these runs cannot show is listed under
+  "Limits" as not observed. Nothing is filled in by guessing.
+
+## Tools
+
+All are host-side Python 3 scripts, with no imaging library. `make check`
+runs their tests (`tests/host/oracle.sh`).
+
+| Script | Does |
+|---|---|
+| `scripts/shot-decode PNG OUT` | decodes a screenshot of the mode 0Dh screen into an agi16 capture file (ARCHITECTURE.md, "Framebuffer captures"). It accepts 320 × 200, or that scaled by whole numbers, and refuses a filtered or aspect-corrected image, a block of two colours, or a colour that is not within 8 levels of an EGA colour, naming the pixel |
+| `scripts/cap-diff A B` | compares two screens, each a capture, a screenshot, a dump's plane (`vis:DUMP`, `pri:DUMP`) or a hand-authored map's (`mapvis:MAP`, `mappri:MAP`). It reports the differing pixels in runs, either over the whole screen or over the game area alone in AGI pixels (`--game`). The oracle's game area may start on another line (`--top-a`), or its whole screen may sit lower (`--shift-a`). `--png` writes the screens, a difference image and a mask |
+| `scripts/oracle-shots` | runs a game under ScummVM, or under DOSBox-X with an interpreter directory and a DOS command, sends keys and takes screenshots at given times, and writes `RUN.txt`, the record of the run |
+| `scripts/oracle-compare` | runs the scenarios below under agi16 (DOSBox-X, key scripts) and under an oracle (`scummvm`, `sierra DIR CMD`, or `agi16` to check the pipeline), compares every screenshot with its references, and writes `REPORT.txt` |
+
+`oracle-shots` and `oracle-compare` need an X display, `xdotool`,
+ImageMagick's `import`, DOSBox-X, and ScummVM for the ScummVM runs. Run
+them under Xvfb:
+
+    xvfb-run -a -s '-screen 0 1024x768x24' scripts/oracle-compare ...
+
+### How the screenshots are taken
+
+A screenshot is a grab of the interpreter's window (`import -window`),
+not a key sent to the interpreter. Neither the game nor the interpreter
+can react to it, and no "screenshot saved" message appears on the
+screen. ScummVM's Alt+S had both of these problems in early runs: one
+of its messages appeared in a later screenshot, and some key presses
+were lost. Grabs were checked against each interpreter's own
+screenshots. On qpri1's priority screen, both decode to the same capture
+pixel for pixel: ScummVM's Alt+S on 2026-12-11, and DOSBox-X's host
+key + P with agi16 running, where both also equal agi16's own
+`/capture`.
+
+ScummVM draws its mouse pointer into the screen even with the mouse
+disabled. `oracle-shots` moves the pointer to the window's bottom-right
+pixel, where only its tip shows. The tip is black, on screen pixel
+(319,199), which is black in every scenario.
+
+### Checking the pipeline
+
+`scripts/oracle-compare AGI16 OUTDIR agi16` runs agi16 itself as the
+oracle: interactively under DOSBox-X, with keys at wall-clock times and
+grabbed screenshots, exactly as the 2.936 run would be. This is no
+evidence about AGI. It checks that the timing, the key delivery, the
+grabs, the decoding and the references fit together, so every
+screenshot must match. On 2026-12-11 every one did, in every scenario.
+
+## Scenarios
+
+`scripts/oracle-compare` defines them (`SCENARIOS`). Each one has:
+
+- a game;
+- a timed script for the oracle, giving keys and screenshots in
+  milliseconds after the window appears;
+- an agi16 key script that does the same by cycle, with captures;
+- for each screenshot, its references.
+
+Each screenshot is taken while the screen is still, well after the
+moment it wants: a window waiting, ego blocked or standing, a picture
+shown.
+
+| Scenario | Game | Screenshots, and what they compare | Criterion (MILESTONE-1.md) |
+|---|---|---|---|
+| `hello` | hello | the greeting's message window over the empty game area | 4, `hello` |
+| `room` | room | the room description over the picture. The logic quits (`quit(1)`) when the window closes, so there is no still screen of the picture alone | 4, `room` (visual) |
+| `ego` | ego | the room description; ego standing at (80,140); then ego after walking up, left, down and right, each time until a control line or the screen edge blocks it | 4, `ego` |
+| `quit` | ego | Alt+Z (Questive's `set.key` controller 1), then the `quit(0)` prompt | quit prompt |
+| `world` | world | room 1's description; room 2's, after walking right off the edge; room 1's again, after walking left | 4, `world` |
+| `plines` ... `pctrl` | hand-written | each picture against its hand-authored map's visual plane | 4, `pri` |
+| `prlines` ... `prctrl` | hand-written | each picture's `show.pri.screen` against the map's priority plane | 4, `pri` |
+| `qpri0` ... `qpri2` | Questive pictures | each picture's `show.pri.screen`, against agi16's priority plane. This is the oracle for the fixtures' priority planes (tests/expect/qpri/) | 4, `room`, `ego` (priority) |
+
+Each screenshot is compared in two ways:
+
+- the **game area** alone, in AGI pixels, with the oracle's game area
+  starting at the line given by `--top`;
+- the **whole screen**, with the oracle's screen moved up `--top` − 8
+  lines. agi16 places the game area at line 8, and text windows are
+  placed with the game area.
+
+A screen with text over the game area is not whole AGI pixels, so for
+such a screen only the whole screen is compared.
+
+### Timing
+
+The oracle's times are wall-clock times. Questive's logic 0 sets `v10`
+to 2, so an interpreter that keeps time runs 10 cycles a second, and
+each screenshot waits several seconds longer than the walk before it
+needs. Two things cannot be pinned to a cycle this way, and the
+references allow for both:
+
+- **Ego's cel keeps cycling** while ego stands and while it is blocked
+  (agi16's dumps show cel 0, 1, 2 in successive cycles, `dir` 0). A
+  still screen therefore shows one of three cels, and three captures
+  from successive cycles are given; a match with any one of them is a
+  match. Position and loop are pinned exactly, but the cel only up to
+  its phase.
+- **Ego's cel on arriving in a room**, under the room's window, depends
+  on the cycle in which the key was pressed. The `world` and `quit`
+  scenarios therefore run agi16's key script three times, with the keys
+  from cycle 3 onwards 0, 1 and 2 cycles later (`variants`).
+
+## Running under ScummVM
+
+    xvfb-run -a -s '-screen 0 1024x768x24' \
+        scripts/oracle-compare --top 16 agi16.exe OUTDIR scummvm
+
+ScummVM is started with a configuration of its own:
+
+- the game is detected as an unknown fanmade AGI v2 game;
+- the render mode is EGA;
+- there is no scaling, filtering or aspect correction;
+- sound is muted.
+
+**ScummVM is not 2.936.** For an unknown fanmade game, ScummVM 2026.1.0
+says "Emulating Sierra AGI v2.917" (recorded in each `RUN.txt` as
+`emulates:`). It also uses its own fonts ("Using PC-BIOS font"). A
+ScummVM result is a candidate, independent of agi16's code, but not an
+observation of 2.936.
+
+## Running under Sierra's 2.936
+
+This needs a Sierra game whose interpreter is 2.936. The one available
+for this project is Space Quest II 2.0D/F. The game is used only for its
+interpreter files. Its own game files are left out of the run, so only
+the fixture's resources can load.
+
+1. Find the directory of the installed game, holding `SIERRA.COM`,
+   `AGI`, `AGIDATA.OVL` and the other interpreter files. Nothing in it
+   is changed; `oracle-shots` copies what it needs into a temporary
+   directory, which it deletes afterwards.
+2. Check how the release starts the interpreter. The command `CMD`
+   below is what you would type in that directory, usually `SIERRA`. A
+   release that starts through a batch file needs the command that the
+   batch file runs.
+3. Check the pipeline once on this machine (above):
+
+       xvfb-run -a -s '-screen 0 1024x768x24' \
+           scripts/oracle-compare agi16.exe OUTDIR-SELF agi16
+
+4. Find where 2.936 places the game area. Run `qpri0`, whose priority
+   screen is a single colour (4, red) over the whole game area, and
+   list the lines that hold colour 4:
+
+       xvfb-run -a -s '-screen 0 1024x768x24' \
+           scripts/oracle-compare --only qpri0 agi16.exe OUTDIR-TOP \
+           sierra /path/to/SQ2 SIERRA
+       python3 -I -c 'import sys; sys.path.insert(0, "scripts"); import capfile
+       p = capfile.read_cap("OUTDIR-TOP/qpri0/pri.cap")
+       r = [y for y in range(200) if 4 in p[y]]; print(r[0], r[-1])'
+
+   The first line printed is `--top`. Record it under "Results". If the
+   game area is not 168 lines high, or any other screenshot fails to
+   decode, stop and record what was seen.
+5. Run every scenario:
+
+       xvfb-run -a -s '-screen 0 1024x768x24' \
+           scripts/oracle-compare --top TOP agi16.exe OUTDIR \
+           sierra /path/to/SQ2 SIERRA
+
+6. Review `OUTDIR/REPORT.txt`, each scenario's screenshots
+   (`OUTDIR/SCENARIO/*.png`) and the difference images. Record the
+   results below, with `RUN.txt`'s versions and hashes, and open an
+   issue for each difference that blocks milestone 1.
+
+DOSBox-X runs with `machine=ega`, `cycles=max`, no aspect correction,
+no scaler and no sound. 2.936 keeps time with the timer interrupt, so
+the CPU speed does not change what a still screen shows.
+
+## Limits
+
+These are what screenshots can and cannot show. Anything listed here as
+not observed is still to be observed by another means, or by hand.
+
+- **Object state** comes from the screen alone. A position and loop are
+  observed to the pixel when the cel is drawn where agi16 draws it;
+  the cel is observed only up to its phase (above). Fields that do not
+  show on the screen are not observed by these runs: the priority an
+  object is given, its direction, its step size and times, and `v2`.
+  Some are seen through their effect, for example where a control line
+  stops ego.
+- **The horizon** is not reached. The `ego` walks are stopped by
+  control lines first: walking up stops at y 114, and walking left at
+  x 77. Blocking at the horizon (row 36) is not observed.
+- **Control flow** (`or`, `else`; the `control` fixture) shows nothing on
+  the screen, so it is not observed. Observing it would need a
+  hand-written game that shows its branches, for example in its
+  pictures.
+- **Sound.** ScummVM runs muted, and a screenshot cannot show PC speaker
+  timing or the completion flag, so neither is observed. Observing them
+  would need an audio capture of 2.936 (DOSBox-X can record the speaker
+  as a wave file) or a hand-written game that shows `f`-flag changes on
+  the screen. The `sound` scenarios are not observed.
+- **Text-window behaviour** beyond `print` and the quit prompt is not
+  covered: `f15` (a window left open), `v21`, a window between
+  `draw.pic` and `show.pic`, and the OBSERVATIONS.md "To be observed"
+  list.
+- **`show.pri.screen`** is observed only while it waits for its key:
+  the game area (its priority colours) and the rest of the screen.
+- **The status line and input line** are off in every fixture, so they
+  are not observed.
+- **Mirrored cels.** The Questive `ego` view is mirrored, and the walks
+  cover loops 0 to 3, so the mirrored loop is observed as drawn. A cel
+  shared by three or more loops (OBSERVATIONS.md) is not.
+
+## Results
+
+No oracle is approved yet. Approving one needs a person's review
+(tests/expect/qpri/README.md), and the 2.936 runs are still to be made.
+
+### ScummVM, 2026-12-11
+
+ScummVM 2026.1.0 (Feb 25 2026), SDL 2.32.10, emulating AGI v2.917,
+under Xvfb. agi16 was built from this branch. The fixtures were at
+Questive revision `ccbdf8e`, with the hand-written games from
+`scripts/make-fixtures`. Command: `oracle-compare --top 16 agi16.exe
+OUTDIR scummvm`.
+
+| Scenario | Game area | Whole screen, moved up 8 lines |
+|---|---|---|
+| `hello`, `room`: windows | (text) | match |
+| `ego`: window | (text) | match |
+| `ego`: start, up, left, down, right | match | match |
+| `quit`: window, prompt | (text) | match |
+| `world`: room 1, room 2, back | (text) | match |
+| `plines` ... `pctrl` (maps) | match | (maps cover the game area only) |
+| `prlines` ... `prctrl` (maps) | match | (as above) |
+| `qpri0` ... `qpri2` | match | match |
+
+**One difference: where the screen sits.** ScummVM draws the game area
+from line 16, and the whole screen, its windows included, is agi16's
+moved down 8 lines. agi16 draws the game area from line 8, a choice that
+MILESTONE-1.md already marks "to be confirmed against 2.936". It is not
+known which of the two 2.936 does. The 2.936 run decides it (step 4
+above); until then, it blocks the `room`, `ego` and `world` captures.
+
+Apart from that line, ScummVM's screens are the same as agi16's
+everywhere these scenarios look:
+
+- the Questive pictures, visual and priority;
+- the hand-written pictures, against maps worked out by hand;
+- ego's start, its four walks and where control lines stop it, with
+  its loops;
+- both room transitions and where ego arrives;
+- the message windows' placement, size, border and text, word wrap
+  included;
+- the quit prompt.
+
+### Sierra 2.936
+
+Not yet run. To be recorded here: the release (Space Quest II 2.0D/F),
+the `RUN.txt` hashes of its interpreter files, `--top`, and the report.

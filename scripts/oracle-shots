@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""Run a game under an oracle interpreter as a black box, with keys and
+screenshots at given times.
+
+usage: scripts/oracle-shots scummvm GAMEDIR OUTDIR SCRIPT
+       scripts/oracle-shots dosbox [--interp DIR] GAMEDIR OUTDIR SCRIPT CMD
+
+Needs xdotool and an X display: run it under Xvfb, for example
+
+    xvfb-run -a -s '-screen 0 1024x768x24' scripts/oracle-shots ...
+
+GAMEDIR is an AGI v2 game directory: a fixture from tests/fixtures/, or
+one built by scripts/make-fixtures. OUTDIR, which must not exist,
+receives the screenshots and RUN.txt, the record of the run.
+
+scummvm: ScummVM is started on GAMEDIR with a configuration of its own,
+so that the user's settings play no part: the game detected as an
+unknown fanmade game, the EGA render mode, no scaling, filtering or
+aspect correction, the mouse disabled, and sound muted. ScummVM draws
+its mouse pointer into the screen even so: the pointer is moved to the
+window's bottom-right pixel, where only its tip shows, black.
+
+dosbox: DOSBox-X (machine=ega, no aspect correction or scaler) is
+started with C: a temporary directory holding the files of the
+interpreter directory DIR, if given, then GAMEDIR's on top, and runs
+the DOS command CMD there, for example SIERRA for Sierra's 2.936
+(docs/ORACLES.md). DIR's own game files are left out, so that only
+GAMEDIR's resources can be loaded: LOGDIR, PICDIR, VIEWDIR, SNDDIR,
+VOL.*, OBJECT, WORDS.TOK and saved games (*SG.*), in any case. The
+temporary directory is deleted afterwards.
+
+SCRIPT has one action a line, at a time in milliseconds after the
+window appears, in order; blank lines and anything after a # are
+skipped:
+
+    MS key KEY      press and release KEY, an xdotool key name
+                    (Return, Escape, Up, Down, Left, Right, a, ...)
+    MS shot NAME    a screenshot, saved as OUTDIR/NAME.png (NAME:
+                    letters, digits, - and _)
+
+A screenshot is a grab of the window's contents (ImageMagick's import),
+which is the interpreter's unscaled output: no key is sent for it, so
+the game cannot react to it and no message about it appears on the
+screen. (Grabs were checked to be the same, pixel for pixel, as
+ScummVM's Alt+S and DOSBox-X's own screenshots; docs/ORACLES.md.) The
+interpreter is stopped 1 second after the last action.
+
+RUN.txt records, one "key: value" a line: the interpreter and its
+version (and for ScummVM the AGI version it said it emulates), the
+date, the command, the SHA-256 of every file of GAMEDIR and of DIR (the
+interpreter's files are named by hash only, never copied out), each
+action, and each screenshot missing.
+
+The times are wall-clock times, not interpreter cycles: the interpreter
+runs the game at its own pace, so a shot shows the game at about that
+time. Choose times when the screen is still (docs/ORACLES.md,
+"Timing").
+
+Exits 0 if every screenshot was saved, 1 if not, 2 on bad arguments.
+
+This is a host-side test tool. It is not part of agi16.exe.
+"""
+
+import datetime
+import fnmatch
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+SCUMMVM_CONFIG = """[scummvm]
+gfx_mode=normal
+scale_factor=1
+aspect_ratio=false
+fullscreen=false
+filtering=false
+stretch_mode=pixel-perfect
+render_mode=ega
+disablemouse=true
+mute=true
+music_volume=0
+sfx_volume=0
+speech_volume=0
+"""
+
+# An interpreter directory's own game files, left out of the run
+GAME_FILES = ("LOGDIR", "PICDIR", "VIEWDIR", "SNDDIR", "VOL.*", "OBJECT",
+              "WORDS.TOK", "*SG.*")
+
+
+def fail(msg, status=1):
+    sys.stderr.write("oracle-shots: %s\n" % msg)
+    sys.exit(status)
+
+
+def read_script(path):
+    actions, last = [], 0
+    try:
+        lines = open(path).read().splitlines()
+    except OSError as e:
+        fail("%s: %s" % (path, e.strerror), 2)
+    for n, line in enumerate(lines, 1):
+        words = line.split("#")[0].split()
+        if not words:
+            continue
+        if (len(words) != 3 or not words[0].isdigit()
+                or words[1] not in ("key", "shot")):
+            fail("%s:%d: bad line %r" % (path, n, line), 2)
+        ms = int(words[0])
+        if ms < last:
+            fail("%s:%d: %d ms is before the line above" % (path, n, ms), 2)
+        if words[1] == "shot" and not re.fullmatch(r"[A-Za-z0-9_-]+",
+                                                   words[2]):
+            fail("%s:%d: bad shot name %r" % (path, n, words[2]), 2)
+        if words[1] == "key" and not re.fullmatch(r"[A-Za-z0-9_+]+",
+                                                  words[2]):
+            fail("%s:%d: bad key %r" % (path, n, words[2]), 2)
+        last = ms
+        actions.append((ms, words[1], words[2]))
+    names = [a[2] for a in actions if a[1] == "shot"]
+    if len(set(names)) != len(names):
+        fail("%s: a shot name is used twice" % path, 2)
+    return actions
+
+
+def xdotool(*args):
+    return subprocess.run(("xdotool",) + args, capture_output=True,
+                          text=True).stdout.split()
+
+
+def files_of(d):
+    return sorted(f for f in os.listdir(d)
+                  if os.path.isfile(os.path.join(d, f)))
+
+
+def sha256(path):
+    return hashlib.sha256(open(path, "rb").read()).hexdigest()
+
+
+def is_game_file(name):
+    return any(fnmatch.fnmatch(name.upper(), p) for p in GAME_FILES)
+
+
+def first_line(cmd):
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True)
+    except OSError as e:
+        fail("%s: %s" % (cmd[0], e.strerror), 2)
+    lines = (out.stdout + out.stderr).splitlines()
+    return lines[0] if lines else "unknown"
+
+
+def parse_args(args):
+    if not args or args[0] not in ("scummvm", "dosbox"):
+        sys.stderr.write(__doc__)
+        sys.exit(2)
+    kind, args, interp = args[0], args[1:], None
+    if kind == "dosbox" and args[:1] == ["--interp"]:
+        if len(args) < 2:
+            fail("--interp needs a directory", 2)
+        interp, args = args[1], args[2:]
+    if len(args) != (4 if kind == "dosbox" else 3):
+        sys.stderr.write(__doc__)
+        sys.exit(2)
+    game, out, script = args[:3]
+    cmd = args[3] if kind == "dosbox" else None
+    if cmd is not None and not re.fullmatch(r"[A-Za-z0-9_./ :\\-]+", cmd):
+        fail("bad DOS command %r" % cmd, 2)
+    for d in (game, interp):
+        if d is not None and not os.path.isdir(d):
+            fail("%s: not a directory" % d, 2)
+    if os.path.exists(out):
+        fail("%s: already exists" % out, 2)
+    return kind, interp, game, out, script, cmd
+
+
+def main():
+    kind, interp, game, out, script, cmd = parse_args(sys.argv[1:])
+    actions = read_script(script)
+    if not os.environ.get("DISPLAY"):
+        fail("no X display (run it under xvfb-run)", 2)
+    record = ["interpreter: %s" % kind]
+    if kind == "scummvm":
+        record.append("version: %s" % first_line(("scummvm", "--version")))
+    else:
+        record.append("version: %s" % first_line(("dosbox-x", "--version")))
+        record.append("command: %s" % cmd)
+    record.append("date: %s" % datetime.date.today().isoformat())
+    record.append("screenshot: window grab, %s"
+                  % first_line(("import", "-version")))
+    record.append("game: %s" % os.path.abspath(game))
+    record += ["file: %s %s" % (sha256(os.path.join(game, f)), f)
+               for f in files_of(game)]
+    if interp:
+        record.append("interp: %s" % os.path.abspath(interp))
+        record += ["interp-file: %s %s" % (sha256(os.path.join(interp, f)), f)
+                   for f in files_of(interp) if not is_game_file(f)]
+    record += ["action: %d %s %s" % a for a in actions]
+    os.makedirs(out)
+    tmp = tempfile.mkdtemp(prefix="oracle-shots.")
+    try:
+        log = open(os.path.join(tmp, "log"), "w+")
+        if kind == "scummvm":
+            argv = scummvm_argv(tmp, game)
+        else:
+            argv = dosbox_argv(tmp, interp, game, cmd)
+        proc = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            missing = run(proc, actions, out)
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        log.seek(0)
+        text = log.read()
+    finally:
+        shutil.rmtree(tmp)
+    emulates = re.findall(r"Emulating Sierra AGI v(\S+)", text)
+    if kind == "scummvm":
+        record.insert(2, "emulates: %s"
+                      % (emulates[0] if emulates else "unknown"))
+    record += ["missing: %s" % name for name in missing]
+    with open(os.path.join(out, "RUN.txt"), "w") as f:
+        f.write("".join(line + "\n" for line in record))
+    if missing:
+        fail("no screenshot saved for %s (the interpreter's log:\n%s)"
+             % (", ".join(missing), text))
+
+
+def scummvm_argv(tmp, game):
+    cfg = os.path.join(tmp, "scummvm.ini")
+    open(cfg, "w").write(SCUMMVM_CONFIG)
+    return ("scummvm", "--config=" + cfg, "--savepath=" + tmp, "--path=" + os.path.abspath(game),
+            "agi-fanmade")
+
+
+def dosbox_argv(tmp, interp, game, cmd):
+    drive = os.path.join(tmp, "c")
+    os.mkdir(drive)
+    if interp:
+        for f in files_of(interp):
+            if not is_game_file(f):
+                shutil.copy(os.path.join(interp, f), drive)
+    for f in files_of(game):
+        shutil.copy(os.path.join(game, f), drive)
+    return ("dosbox-x", "-defaultconf", "-nomenu",
+            "-set", "dosbox machine=ega", "-set", "cpu cycles=max",
+            "-set", "render aspect=false", "-set", "render scaler=none",
+            "-set", "sdl output=surface", "-set", "mixer nosound=true",
+            "-c", 'mount c "%s"' % drive, "-c", "c:", "-c", cmd)
+
+
+def shot(window, path):
+    """Grab the window's contents (ImageMagick's import), which is the
+    interpreter's own unscaled output: no key is sent, so nothing in the
+    game, or on the screen, can react to the screenshot."""
+    for _ in range(3):
+        r = subprocess.run(("import", "-window", window, "png24:" + path),
+                           capture_output=True)
+        if r.returncode == 0 and os.path.exists(path):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def run(proc, actions, out):
+    """Wait for the window, then do the actions; the shot names whose
+    screenshot never appeared."""
+    window = None
+    for _ in range(100):
+        if proc.poll() is not None:
+            fail("the interpreter exited with status %d" % proc.returncode)
+        ids = xdotool("search", "--onlyvisible", "--pid", str(proc.pid))
+        if ids:
+            window = ids[-1]
+            break
+        time.sleep(0.1)
+    if window is None:
+        fail("the interpreter's window did not appear")
+    # keys go to the focused window as XTEST events, which SDL takes
+    # like real ones. ScummVM draws its mouse pointer into the screen
+    # even with the mouse disabled; parked on the bottom-right pixel,
+    # only the pointer's black tip shows, on that pixel (docs/ORACLES.md)
+    time.sleep(0.5)
+    xdotool("windowfocus", "--sync", window)
+    geom = dict(w.split("=", 1) for w in
+                xdotool("getwindowgeometry", "--shell", window) if "=" in w)
+    xdotool("mousemove", "--window", window,
+            str(int(geom.get("WIDTH", "1")) - 1),
+            str(int(geom.get("HEIGHT", "1")) - 1))
+    start, missing = time.monotonic(), []
+    for ms, kind_, arg in actions:
+        delay = start + ms / 1000 - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+        if proc.poll() is not None:
+            fail("the interpreter exited with status %d before %d ms"
+                 % (proc.returncode, ms))
+        if kind_ == "key":
+            xdotool("windowfocus", "--sync", window)
+            xdotool("key", arg)
+        elif not shot(window, os.path.join(out, arg + ".png")):
+            missing.append(arg)
+    time.sleep(1)
+    return missing
+
+
+main()
