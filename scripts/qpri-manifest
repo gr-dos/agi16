@@ -4,6 +4,7 @@
 usage: scripts/qpri-manifest [OPTIONS]
        scripts/qpri-manifest [OPTIONS] --write
        scripts/qpri-manifest [OPTIONS] --expect NAME KIND
+       scripts/qpri-manifest [OPTIONS] --top NAME KIND
        scripts/qpri-manifest [OPTIONS] --cases
 
 With no action, checks that tests/expect/qpri/MANIFEST names every
@@ -23,6 +24,11 @@ See tests/expect/qpri/README.md for when to run it.
 (KIND is the whole suffix: pri.cap for SHA256.pri.cap), found by its
 payload's hash, or exits 1 if there is none or the
 manifest does not match.
+
+--top NAME KIND prints the screen line on which the game area of NAME's
+approved KIND capture starts, from its sidecar's top key, or exits 1 as
+--expect does. A capture is stored as the oracle drew it, so compare
+its game area from this line, not from agi16's.
 
 --cases prints "NAME STEP N" for each entry: the DOS steps that
 tests/run.sh runs, one per qpri game.
@@ -75,10 +81,10 @@ def main():
             action = "write"
         elif a == "--cases":
             action = "cases"
-        elif a == "--expect":
+        elif a in ("--expect", "--top"):
             if len(args) < 2:
                 usage()
-            action, expect = "expect", (args.pop(0), args.pop(0))
+            action, expect = a[2:], (args.pop(0), args.pop(0))
         else:
             usage()
 
@@ -102,13 +108,23 @@ def main():
             sys.stderr.write("qpri-manifest: %s: %s\n" % (manifest, e))
         fail("see tests/expect/qpri/README.md, \"When the fixtures "
              "change\"")
-    if action == "expect":
+    if action in ("expect", "top"):
         name, kind = expect
         for n, h, _, _ in entries:
             if n == name:
                 if kind not in approvals[0].get(h, []):
                     fail("%s (%s): no approved %s oracle" % (name, h, kind))
-                print(os.path.join(approved, "%s.%s" % (h, kind)))
+                path = os.path.join(approved, "%s.%s" % (h, kind))
+                if action == "expect":
+                    print(path)
+                    return
+                try:
+                    fields = qpri.read_oracle(path + ".oracle")
+                except (OSError, UnicodeDecodeError, qpri.QpriError) as e:
+                    fail(str(e))
+                if "top" not in fields:
+                    fail("%s (%s): %s is not a capture" % (name, h, kind))
+                print(fields["top"])
                 return
         fail("%s is not in %s" % (name, manifest))
 

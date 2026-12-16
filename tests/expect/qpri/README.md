@@ -50,9 +50,13 @@ review, one `key: value` per line:
     date: YYYY-MM-DD, the day of the review
     interpreter: sierra-2.936 or scummvm
     version: the interpreter's release, and for 2.936 the game it came with
+    top: for a capture only, the screen line its game area starts on
     note: optional, any number of times
 
-Each of the first four keys is required, once. `#` lines and blank
+Each of the first four keys is required, once. A capture, a `KIND`
+whose last part is `cap` (such as `pri.cap`), also requires `top`, once:
+a whole number from 0 to 32, so that the game area's 168 lines fit on
+the 200-line screen. Any other kind may not have `top`. `#` lines and blank
 lines are ignored. Both files must be regular files. No other file may
 be in this directory except `MANIFEST` and this README. The check
 validates what the sidecar records. It cannot tell whether the review
@@ -62,6 +66,13 @@ Tests look an oracle up through the manifest with
 `scripts/qpri-manifest --expect NAME KIND`, never by the `qpri` number
 alone. For example, `scripts/qpri-manifest --expect qpri0 pri.cap`
 prints the path of qpri0's approved priority-screen capture.
+
+A capture is stored as the oracle drew it, so its game area need not
+start on agi16's line 8: ScummVM draws it from line 16. A test that
+compares a capture's game area with agi16's reads that line with
+`scripts/qpri-manifest --top NAME KIND` and takes the oracle's game
+area from it, never assuming line 8. Whether agi16's line 8 is right is
+a separate question for 2.936 (#26).
 
 Commit only captures of agi16's own `qpri` games, taken locally, and
 only what is allowed to be observed (docs/LICENSE-PROVENANCE.md). Never
@@ -114,5 +125,7 @@ To accept the change, in this order:
   revision;
 - names never given twice across successive rewrites;
 - `--cases` with gaps in the names;
-- valid, malformed, orphaned and stale approvals;
+- valid, malformed, orphaned and stale approvals, and captures' `top`
+  (missing, out of range, given twice, or on a kind that is not a
+  capture) and `--top`;
 - a refused `--write` leaving the manifest unchanged.
