@@ -42,7 +42,8 @@ header. It does not depend on the order in which the pictures are found.
 
 An approved oracle for a picture is named after its hash, as
 `SHA256.KIND`, for example `SHA256.pri.cap` for a capture of its
-priority screen. Beside it, a sidecar `SHA256.KIND.oracle` records the
+priority screen. `KIND` is everything after the hash, so that capture's
+kind is `pri.cap`. Beside it, a sidecar `SHA256.KIND.oracle` records the
 review, one `key: value` per line:
 
     reviewer: the person who reviewed the capture
@@ -59,7 +60,8 @@ took place.
 
 Tests look an oracle up through the manifest with
 `scripts/qpri-manifest --expect NAME KIND`, never by the `qpri` number
-alone.
+alone. For example, `scripts/qpri-manifest --expect qpri0 pri.cap`
+prints the path of qpri0's approved priority-screen capture.
 
 Commit only captures of agi16's own `qpri` games, taken locally, and
 only what is allowed to be observed (docs/LICENSE-PROVENANCE.md). Never

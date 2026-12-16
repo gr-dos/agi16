@@ -19,8 +19,9 @@ before. If the result would still fail the check (an approved oracle of
 a payload that is gone), it leaves the manifest unchanged and exits 1.
 See tests/expect/qpri/README.md for when to run it.
 
---expect NAME KIND prints the path of NAME's approved KIND oracle,
-found by its payload's hash, or exits 1 if there is none or the
+--expect NAME KIND prints the path of NAME's approved KIND oracle
+(KIND is the whole suffix: pri.cap for SHA256.pri.cap), found by its
+payload's hash, or exits 1 if there is none or the
 manifest does not match.
 
 --cases prints "NAME STEP N" for each entry: the DOS steps that

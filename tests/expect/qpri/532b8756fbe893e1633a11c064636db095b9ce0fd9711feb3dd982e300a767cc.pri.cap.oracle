@@ -1,0 +1,7 @@
+reviewer: Graham Ollis
+date: 2026-12-16
+interpreter: scummvm
+version: ScummVM 2026.1.0 (Feb 25 2026 12:51:55), emulating AGI 2.917
+note: captured as drawn: 320x200 screen, game area from line 16 (agi16 uses line 8; #26, #29)
+note: scripts/oracle-compare --only qpri0 --top 16 ... scummvm; window grab, decoded by scripts/shot-decode
+note: fixtures at Questive revision ccbdf8e9319a98175881aadf78ffe12ed0ced4d0
