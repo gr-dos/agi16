@@ -1,0 +1,11 @@
+reviewer: Graham Ollis
+date: 2026-12-17
+interpreter: sierra-2.936
+version: Space Quest II 2.0D/F's interpreter (AGI 2.936), under DOSBox-X 2026.01.02 SDL2
+top: 0
+note: captured as drawn: 320x200 screen, game area from line 0 (top), as 2.936 draws a game with no configure.screen
+note: scenario prlines, screenshot pri; scripts/oracle-compare agi16.exe OUTDIR sierra SQ2 SIERRA at 993451d; window grab, decoded by scripts/shot-decode
+note: run record: docs/oracle-runs/2026-12-16-sierra-2.936-line0.txt (interpreter files by SHA-256 only)
+note: fixtures at Questive revision ccbdf8e9319a98175881aadf78ffe12ed0ced4d0
+note: reviewed: picture prlines as its hand-authored map's priority plane (tests/expect/pics/plines.map)
+note: against its hand-authored map: same, pixel for pixel

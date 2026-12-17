@@ -286,10 +286,14 @@ default fill and where the game area sits. No test reads these oracles
 yet; one that does takes the oracle's game area from `scripts/qpri-manifest
 --top NAME KIND`.
 
-No scenario screenshot is approved yet: the 2.936 screenshots of the
-`room`, `ego`, `world` and window screens, which match agi16's (below),
-are observations until a person reviews them, and `make test` reports
-each as NOT APPROVED.
+Every scenario screenshot has an approved 2.936 one (`sierra.cap`),
+reviewed by Graham Ollis on 2026-12-17: 23 screens, as `ego window` and
+`quit window` are one. They come from the same run with agi16 at line 0
+(`top: 0`). Each was checked against what "Scenarios" says it shows;
+the eight map screens (`plines` ... `prctrl`) are also the same, pixel
+for pixel, as their hand-authored maps, and the three `qpri` ones are
+the pictures approved above. `make test` compares agi16 with all of
+them.
 
 ### ScummVM, 2026-12-11
 
