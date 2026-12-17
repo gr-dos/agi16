@@ -6,7 +6,7 @@
 # EGA's) into the same capture, and refuse anything it cannot decode
 # exactly, naming the pixel; scripts/cap-diff must compare captures,
 # screenshots, dumps and maps, whole or by game area, with the oracle's
-# game area lower or higher or its screen moved, never hiding what is
+# game area elsewhere or its screen moved up or down, never hiding what is
 # moved off the screen; scripts/oracle-shots and scripts/oracle-compare
 # must reject bad arguments before starting anything, stop on a failed
 # xdotool call, and report an incomplete comparison as an ERROR, never
@@ -272,9 +272,9 @@ def write(path, pix):
     open(path, "wb").write(cap(pix))
 
 
-def game(pix_fn, top=8):
-    """A screen whose game area (from line top) is pix_fn(x, y) in AGI
-    pixels, the rest black."""
+def game(pix_fn, top=0):
+    """A screen whose game area (from line top: 0, agi16's, by default)
+    is pix_fn(x, y) in AGI pixels, the rest black."""
     return screen(lambda x, y: pix_fn(x // 2, y - top)
                   if top <= y < top + 168 else 0)
 
@@ -296,7 +296,7 @@ write("b.cap", B)
 rc, out = cd("a.cap", "b.cap")
 lines = out.splitlines()
 ok("cap-diff: differences, by runs", rc == 1 and lines[0] ==
-   "screen: 11 pixels differ, x 20-300, y 50-60"
+   "screen: 9 pixels differ, x 20-300, y 50-60"   # 2 already 15
    and "y 60, x 300-300: %d -> 1" % A[60][300] in lines, out)
 rc, out = cd("--max", "1", "a.cap", "b.cap")
 ok("cap-diff: --max", rc == 1 and len(out.splitlines()) == 3
@@ -309,7 +309,7 @@ C[50][20] = C[50][21] = 15
 write("c.cap", C)
 rc, out = cd("--game", "a.cap", "c.cap")
 ok("cap-diff: --game difference", rc == 1 and out.splitlines()[0] ==
-   "game: 1 pixels differ, x 10-10, y 42-42", out)
+   "game: 1 pixels differ, x 10-10, y 50-50", out)
 low = game(lambda x, y: (x + y) % 16, top=16)
 write("low.cap", low)
 rc, out = cd("--game", "--top-a", "16", "low.cap", "a.cap")
@@ -318,27 +318,27 @@ rc, out = cd("--game", "--top-b", "16", "a.cap", "low.cap")
 ok("cap-diff: --top-b", rc == 0, out)
 rc, out = cd("low.cap", "a.cap")
 ok("cap-diff: a lower game area differs", rc == 1, out)
-rc, out = cd("--shift-a", "8", "low.cap", "a.cap")
+rc, out = cd("--shift-a", "16", "low.cap", "a.cap")
 ok("cap-diff: --shift-a", rc == 0, out)
 # what is moved off the screen must be black, or it is a difference
 clip = [list(r) for r in low]
 for x in range(4, 9):
     clip[2][x] = 14
 write("clip.cap", clip)
-rc, out = cd("--shift-a", "8", "clip.cap", "a.cap")
+rc, out = cd("--shift-a", "16", "clip.cap", "a.cap")
 ok("cap-diff: --shift-a, non-black lines moved off", rc == 1 and
    out.splitlines() == ["screen: 5 pixels of A moved off the screen are "
                         "not black, x 4-8, y 2-2"], out)
 high = game(lambda x, y: (x + y) % 16, top=4)
 write("high.cap", high)
-rc, out = cd("--shift-a", "-4", "high.cap", "a.cap")
-ok("cap-diff: --shift-a, negative (a higher screen)", rc == 0, out)
+rc, out = cd("--shift-a", "-4", "a.cap", "high.cap")
+ok("cap-diff: --shift-a, negative (A moved down)", rc == 0, out)
 rc, out = cd("--game", "--top-a", "4", "high.cap", "a.cap")
-ok("cap-diff: --top-a below 8", rc == 0, out)
-hclip = [list(r) for r in high]
+ok("cap-diff: --top-a 4", rc == 0, out)
+hclip = [list(r) for r in A]
 hclip[198][100] = 9
 write("hclip.cap", hclip)
-rc, out = cd("--shift-a", "-4", "hclip.cap", "a.cap")
+rc, out = cd("--shift-a", "-4", "hclip.cap", "high.cap")
 ok("cap-diff: --shift-a negative, non-black lines moved off the bottom",
    rc == 1 and "1 pixels of A moved off the screen are not black, x 100-100,"
    " y 198-198" in out, out)
@@ -481,6 +481,14 @@ case "$1" in
 search)
     case "$FAKE_XDO" in
     nodisplay) echo "Error: Can't open display" >&2; exit 1 ;;
+    badwindow)
+        # the first search races with a window that goes away
+        if [ ! -e "$FAKE_STATE" ]; then
+            : > "$FAKE_STATE"
+            echo "X Error of failed request:  BadWindow (invalid Window" \
+                "parameter)" >&2
+            exit 1
+        fi ;;
     none) exit 1 ;;
     esac
     echo 42 ;;
@@ -492,7 +500,12 @@ esac
 exit 0
 """,
     "dosbox-x": """#!/bin/sh
-case "$1" in --version) echo; echo "DOSBox-X fake"; exit 0 ;; esac
+# as the real one: --version starts with a blank line, and exits with 1
+case "$1" in
+--version)
+    [ "$FAKE_XDO" = version ] && { echo "boom" >&2; exit 1; }
+    echo; echo "DOSBox-X version fake"; exit 1 ;;
+esac
 exit 3
 """,
 }
@@ -525,6 +538,15 @@ rc, out = run_fake("ok", "oracle-shots", "scummvm", "game", "os-ok",
 ok("oracle-shots: a run with every call working", rc == 0 and
    os.path.exists("os-ok/a.png") and "action: 100 key Return"
    in record("os-ok") and "error:" not in record("os-ok"), out)
+rc, out = subprocess.run(
+    (sys.executable, "-I", os.path.join(top, "scripts", "oracle-shots"),
+     "scummvm", "game", "os-badwin", "shots.txt"), capture_output=True,
+    text=True, env=dict(FAKE_ENV, FAKE_XDO="badwindow",
+                        FAKE_STATE=os.path.join(work, "badwin.state"))
+    ).returncode, ""
+ok("oracle-shots: a BadWindow while searching is waited out",
+   rc == 0 and os.path.exists("badwin.state")
+   and os.path.exists("os-badwin/a.png"), record("os-badwin"))
 for xdo, words in (("nodisplay", "xdotool search --onlyvisible --pid"),
                    ("focus", "xdotool windowfocus --sync 42 failed"),
                    ("key", "xdotool key Return failed (status 1): no such key")):
@@ -539,16 +561,22 @@ for xdo, words in (("nodisplay", "xdotool search --onlyvisible --pid"),
 rc, out = run_fake("version", "oracle-shots", "scummvm", "game", "os-ver",
                    "shots.txt")
 ok("oracle-shots: a failed version command",
-   rc == 1 and "scummvm --version failed (status 1): boom" in out
-   and not os.path.exists("os-ver"), out)
+   rc == 1 and "scummvm --version failed (status 1, no version line): "
+   "boom" in out and not os.path.exists("os-ver"), out)
+rc, out = run_fake("version", "oracle-shots", "dosbox", "game", "os-ver",
+                   "shots.txt", "GO")
+ok("oracle-shots: a DOSBox-X that exits 1 with no version line",
+   rc == 1 and "dosbox-x --version failed (status 1, no version line): "
+   "boom" in out and not os.path.exists("os-ver"), out)
 
 # a DOSBox-X run: the version is its first line with text (DOSBox-X
-# starts with a blank one); this fake exits at once, which is recorded
+# starts with a blank one, and exits with 1, which is accepted for it);
+# this fake then exits at once, which is recorded
 rc, out = run_fake("ok", "oracle-shots", "dosbox", "game", "os-dos",
                    "shots.txt", "GO")
 rec = record("os-dos")
 ok("oracle-shots: DOSBox-X's version, and an interpreter that exits",
-   rc == 1 and "version: DOSBox-X fake" in rec
+   rc == 1 and "version: DOSBox-X version fake" in rec
    and "error: the interpreter exited with status 3" in rec, out + rec)
 
 # a window search that finds nothing is waited out, then reported
@@ -602,7 +630,7 @@ def ref(n, v, cycle, pix):
     write(os.path.join("oc-work", oc.cap_name(n, v, cycle)), pix)
 
 
-def judge(name, shotname, refs, top=8, scenario="ego"):
+def judge(name, shotname, refs, top=0, scenario="ego"):
     result, lines = oc.compare("oc-work", "oc-shots", 0, scenario, shotname,
                                refs, top)
     return result, "\n".join(lines)
@@ -685,13 +713,13 @@ ok("oracle-compare: DIFFER names the closest reference",
    res == "DIFFER" and "closest cap:9" in out
    and os.path.exists("oc-shots/c-game-diff.png"), out)
 
-# a game area above line 8 (--top 4), and one at 16 with something
-# moved off the screen
+# a game area 4 lines below agi16's (--top 4), and one at 16 with
+# something moved off the screen
 shot("hi", high)
 ref(0, 0, 4, A)
 write(os.path.join("oc-work", oc.cap_name(0, 0, 4)), A)
 res, out = judge("top 4", "hi", ["cap:4"], top=4)
-ok("oracle-compare: --top 4", res == "MATCH" and "moved down 4 lines" in out
+ok("oracle-compare: --top 4", res == "MATCH" and "moved up 4 lines" in out
    and "whole screen as drawn, for the record: screen:" in out, out)
 shot("clip", clip)
 res, out = judge("clipped", "clip", ["cap:4"], top=16)

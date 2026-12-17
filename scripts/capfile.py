@@ -22,7 +22,7 @@ import zlib
 
 SW, SH = 320, 200           # mode 0Dh
 W, H = 160, 168             # the game area, in AGI pixels
-TOP = 8                     # its first screen line (src/gfx.h)
+TOP = 0                     # its first screen line in agi16 (src/gfx.h)
 PLANE = 8000
 HEADER = b"AGI16CAP" + bytes([1, 0, 0x40, 0x01, 0xC8, 0x00, 0x0D, 4])
 

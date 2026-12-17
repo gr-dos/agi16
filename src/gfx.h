@@ -13,9 +13,10 @@
 
 #define GFX_W      160          /* the logical screens, in AGI pixels */
 #define GFX_H      168
-#define GFX_TOP    8            /* the game area's first screen line,
-                                   below the status line (to be
-                                   confirmed against 2.936) */
+#define GFX_TOP    0            /* the game area's first screen line:
+                                   2.936's, with no configure.screen
+                                   (docs/OBSERVATIONS.md, "The
+                                   screen") */
 #define GFX_COLS   40           /* the text grid, 8x8 cells */
 #define GFX_ROWS   25
 #define GFX_RECTS  8            /* more dirty rectangles: redraw it all */

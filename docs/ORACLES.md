@@ -98,9 +98,10 @@ Each screenshot is compared with every reference, in two ways:
 - the **game area** alone, in AGI pixels, with the oracle's game area
   starting at the line given by `--top` (0 to 32);
 - the **whole screen** (against agi16's captures), with the oracle's
-  screen moved up `--top` − 8 lines, or down if `--top` is below 8.
-  agi16 places the game area at line 8, and text windows are placed
-  with the game area. The lines moved off the screen must be black:
+  screen moved up `--top` lines, so that its game area is where
+  agi16's is. agi16 places the game area at line 0, as 2.936 does in
+  these games (before #26 it used line 8; the results below from before
+  then say so), and text windows are placed with the game area. The lines moved off the screen must be black:
   anything else there is a difference, so moving the screen cannot hide
   content.
 
@@ -385,3 +386,21 @@ scenario's actions, and both reports. It holds hashes only.
 
 These are observations of a run, not approvals: no capture from it is
 approved yet. What screenshots cannot show is under "Limits".
+
+### Sierra 2.936 again, with agi16 at line 0 (#26), 2026-12-16
+
+After agi16's game area moved to line 0 (`GFX_TOP`, commit `993451d`),
+the same interpreter files (the same SHA-256 as above), DOSBox-X
+2026.01.02, every scenario with the default `--top 0`: **24 MATCH, 0
+DIFFER, 0 ERROR**. The 16 screenshots compared with agi16's captures
+match on the whole screen as drawn, with nothing moved, and 8 of them
+on the game area too (the other 8 have text over it); the 8 against
+maps match on the game area. agi16 and 2.936 now draw these screens the
+same, pixel for pixel, where the scenarios look. The record is
+`docs/oracle-runs/2026-12-16-sierra-2.936-line0.txt`.
+
+ScummVM 2026.1.0 at the same agi16, `--top 16`: every screen matched,
+moved up 16 lines, in one full run. In a second, quit's prompt was a
+DIFFER: ScummVM's screenshot at 6000 ms showed no prompt yet (its
+timing, not agi16's), the kind of difference to look at in the
+screenshot before believing.

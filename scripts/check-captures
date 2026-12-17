@@ -60,7 +60,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import picmap  # noqa: E402
 
 W, H = 160, 168             # the game area, in AGI pixels
-TOP = 8                     # its first screen line (src/gfx.h)
+TOP = 0                     # its first screen line (src/gfx.h)
 SW, SH = 320, 200
 RECTS = 8                   # src/gfx.h, GFX_RECTS
 HEADER = b"AGI16CAP" + bytes([1, 0, 0x40, 0x01, 0xC8, 0x00, 0x0D, 4])
@@ -195,7 +195,7 @@ def gfxtest(prefix):
         return ["%s.FNT: %s" % (prefix, e.strerror)]
     if len(font) != 2048:
         return ["%s.FNT: %d bytes, expected 2048" % (prefix, len(font))]
-    texts = [(0, 0, b"AGI16 status line 0123456789", 15, 4),
+    texts = [(0, 22, b"AGI16 text row 22 0123456789", 15, 4),
              (36, 24, b"Hi\x80\xffclipped", 14, 0)]
     game = [[0] * W for _ in range(H)]
     errors = []

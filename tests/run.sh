@@ -1275,8 +1275,9 @@ done
 # Text windows, checked against captures built from the text alone
 # (scripts/check-captures --window, with G.FNT from step 16). Each
 # window's text cell is worked out by hand: column (40 - widest) / 2,
-# row ((20 - lines - 1) >> 1) + 2 (centred in 20 rows below the status
-# line, NAGI).
+# row ((20 - lines - 1) >> 1) + 1 (centred in 20 rows from the top of
+# the game area, which is at line 0, as 2.936 has it with no
+# configure.screen: docs/OBSERVATIONS.md, "The screen").
 # window STEP DUMP CAP COL ROW LINE...
 window() {
     wn_step=$1
@@ -1289,19 +1290,19 @@ window() {
         not_ok "step $wn_step: $wn_out"
     fi
 }
-# 211: hello's greeting, 13 wide, 1 line: cell (13,11); Enter, then its
+# 211: hello's greeting, 13 wide, 1 line: cell (13,10); Enter, then its
 # quit(1); the window is gone from the final capture
 rc 211 0
 expect 211 < /dev/null
-window 211 HE.DMP HW.CAP 13 11 "Hello, World!"
+window 211 HE.DMP HW.CAP 13 10 "Hello, World!"
 check "step 211: closed" python3 -I "$top/scripts/check-captures" --dump "$work/HE.DMP" "$work/HE.CAP"
 # 212: room's description over its picture, wrapped at 30 columns into
-# 4 lines, 28 wide: cell (6,9)
+# 4 lines, 28 wide: cell (6,8)
 rc 212 0
 expect 212 < /dev/null
-window 212 RE.DMP RW.CAP 6 9 "You are on a sandy beach on" "Gull Island. Above you, the" "old lighthouse stands on its" "headland."
+window 212 RE.DMP RW.CAP 6 8 "You are on a sandy beach on" "Gull Island. Above you, the" "old lighthouse stands on its" "headland."
 check "step 212: closed" python3 -I "$top/scripts/check-captures" --dump "$work/RE.DMP" "$work/RE.CAP"
-# 213: tmsg's windows, 2 lines each (cell row 10) but the last
+# 213: tmsg's windows, 2 lines each (cell row 9) but the last
 rc 213 0
 expect 213 < /dev/null
 check "step 213: records" python3 -I "$top/scripts/check-dump" --records 2,7,14 "$work/TM.DMP"
@@ -1309,48 +1310,48 @@ check "step 213: records" python3 -I "$top/scripts/check-dump" --records 2,7,14 
 obj_expect 213 TM.DMP@2 v19=0
 # substitutions: 007 (v30 = 7, 3 digits), "pears" (message 2), the
 # escaped %x as it is, 200 (v31); 31 characters wrap at the last space
-window 213 TM.DMP@2 T2.CAP 7 10 "007 apples, pears and %x." "A=200"
+window 213 TM.DMP@2 T2.CAP 7 9 "007 apples, pears and %x." "A=200"
 # exactly 30 characters still break at the last space
-window 213 TM.DMP@2 T3.CAP 9 10 "abcdefghij abcdefghij" "abcdefgh"
+window 213 TM.DMP@2 T3.CAP 9 9 "abcdefghij abcdefghij" "abcdefgh"
 # no space: a hard break at 30
-window 213 TM.DMP@2 T4.CAP 5 10 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" "xxxxx"
+window 213 TM.DMP@2 T4.CAP 5 9 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" "xxxxx"
 # an escaped space is not a place to break
-window 213 TM.DMP@2 T5.CAP 5 10 "aaaaaaaaaaaaaaaaaaaaaaaaa bbbb" "bbb"
-# 800 characters: too verbose, 5 lines, 25 wide: cell (7,9)
-window 213 TM.DMP@2 T6.CAP 7 9 "Message too verbose:" "" '"x x x x x x x x x x ..."' "" "Press ESC to continue."
+window 213 TM.DMP@2 T5.CAP 5 9 "aaaaaaaaaaaaaaaaaaaaaaaaa bbbb" "bbb"
+# 800 characters: too verbose, 5 lines, 25 wide: cell (7,8)
+window 213 TM.DMP@2 T6.CAP 7 8 "Message too verbose:" "" '"x x x x x x x x x x ..."' "" "Press ESC to continue."
 # cycle 7's dump line comes before any reply, so it is taken while the
 # timed window is open (v21 still 1); the window then closed by itself
 # and cleared v21 (the end of the run)
 obj_expect 213 TM.DMP@7 v21=1
 obj_expect 213 TM.DMP@14 v21=0
-# 19 lines fit: cell (19,2)
-window 213 TM.DMP@2 T8.CAP 19 2 a a a a a a a a a a a a a a a a a a a
+# 19 lines fit: cell (19,1)
+window 213 TM.DMP@2 T8.CAP 19 1 a a a a a a a a a a a a a a a a a a a
 # 20 lines, counted at the line feeds: too verbose; the preview's line
 # feeds are shown as spaces
-window 213 TM.DMP@2 T9.CAP 7 9 "Message too verbose:" "" '"a a a a a a a a a a ..."' "" "Press ESC to continue."
+window 213 TM.DMP@2 T9.CAP 7 8 "Message too verbose:" "" '"a a a a a a a a a a ..."' "" "Press ESC to continue."
 # 200 line feeds: too verbose at once
-window 213 TM.DMP@2 T10.CAP 7 9 "Message too verbose:" "" '"                    ..."' "" "Press ESC to continue."
+window 213 TM.DMP@2 T10.CAP 7 8 "Message too verbose:" "" '"                    ..."' "" "Press ESC to continue."
 # %m11, 1,200 characters (more than the text holds): too verbose, and
 # the preview is the message's own text, "%m11", not built again; 22
-# wide: cell (9,9)
-window 213 TM.DMP@2 T11.CAP 9 9 "Message too verbose:" "" '"%m11..."' "" "Press ESC to continue."
+# wide: cell (9,8)
+window 213 TM.DMP@2 T11.CAP 9 8 "Message too verbose:" "" '"%m11..."' "" "Press ESC to continue."
 # v300 and v65546 give nothing; a padding of 99999 is 10 digits
-window 213 TM.DMP@2 T12.CAP 9 11 "[][][0000000007][200]"
+window 213 TM.DMP@2 T12.CAP 9 10 "[][][0000000007][200]"
 # a message referring to itself 8 times, 8 deep: the budget ends it,
-# with nothing to show: an empty window, cell (20,11)
-window 213 TM.DMP@2 T13.CAP 20 11 ""
+# with nothing to show: an empty window, cell (20,10)
+window 213 TM.DMP@2 T13.CAP 20 10 ""
 check "step 213: closed" python3 -I "$top/scripts/check-captures" --dump "$work/TM.DMP@14" "$work/TME.CAP"
 # 214: a window waits and the script has no reply: a usage error
 rc 214 1
 expect 214 <<'EOS'
 agi16: KN.TXT: cycle 2: a window waits for Enter or Esc, and the script has no reply for it
 EOS
-# 215: quit(0)'s prompt, 26 wide, 2 lines: cell (7,10); Esc plays on
+# 215: quit(0)'s prompt, 26 wide, 2 lines: cell (7,9); Esc plays on
 # (a record at cycle 4), Enter in cycle 5 quits
 rc 215 0
 expect 215 < /dev/null
 check "step 215: records" python3 -I "$top/scripts/check-dump" --records 4,5 "$work/TQ.DMP"
-window 215 TQ.DMP@4 QP.CAP 7 10 "Press ENTER to quit." "Press ESC to keep playing."
+window 215 TQ.DMP@4 QP.CAP 7 9 "Press ENTER to quit." "Press ESC to keep playing."
 # 216: a window left open (f15) while ego walks through it from x 40 to
 # about 108: blits are clipped around it, so it is whole at cycle 70;
 # ego, now beyond it, is on the screen as in the buffer. In cycle 75 a
@@ -1358,7 +1359,7 @@ window 215 TQ.DMP@4 QP.CAP 7 10 "Press ENTER to quit." "Press ESC to keep playin
 # buffer again.
 rc 216 0
 expect 216 < /dev/null
-window 216 TW.DMP@70 TW.CAP 19 11 "Hi"
+window 216 TW.DMP@70 TW.CAP 19 10 "Hi"
 check "step 216: closed" python3 -I "$top/scripts/check-captures" --dump "$work/TW.DMP@76" "$work/TWE.CAP"
 
 # 217: windows over a picture drawn but not shown keep it unseen.
@@ -1373,9 +1374,9 @@ expect 217 < /dev/null
 check "step 217: records" python3 -I "$top/scripts/check-dump" --records 1,2,5,8,9 "$work/TV.DMP"
 obj_expect 217 TV.DMP@1 vis.all=15
 obj_expect 217 TV.DMP@2 vis.all=1
-window 217 TV.DMP@1 V2.CAP 19 11 "Hi"
+window 217 TV.DMP@1 V2.CAP 19 10 "Hi"
 check "step 217: closed" python3 -I "$top/scripts/check-captures" --dump "$work/TV.DMP@1" "$work/V2E.CAP"
-window 217 TV.DMP@1 V3.CAP 19 11 "Hi"
+window 217 TV.DMP@1 V3.CAP 19 10 "Hi"
 check "step 217: replaced" python3 -I "$top/scripts/check-captures" --dump "$work/TV.DMP@1" "$work/V4E.CAP"
 check "step 217: shown" python3 -I "$top/scripts/check-captures" --dump "$work/TV.DMP@5" "$work/V5.CAP"
 obj_expect 217 TV.DMP@8 vis.all=15

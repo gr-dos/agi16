@@ -166,7 +166,7 @@ when it closes (test 216 has ego walk through a window left open by
 `print` (`src/text.c`) builds the text (`\` escapes, `%v`, `%m`, `%g`;
 `%s`, `%o` and `%w` give nothing until strings, the inventory and the
 parser exist), wraps it at 30 columns, centres the window in the 20
-rows below the status line, and waits for Enter or Esc (or `v21`
+rows from the top of the game area (text row 0), and waits for Enter or Esc (or `v21`
 half-seconds, or not at all with `f15`), all as NAGI does; the details,
 and where agi16 differs from 2.936 (its printf-style second pass over
 the text, which prints stack values for `%d` and the like), are in
@@ -656,7 +656,7 @@ pixels doubled, colour n as EGA colour n, the high nibble ignored;
 rectangles widened to 4 AGI pixels, overlapping ones merged, one clipped
 at the corner, a single pixel, a full-width line; 8 separate rectangles
 redrawn alone and a ninth forcing a full redraw (`GFX_RECTS`); text on
-the status line and the bottom row, characters 80h-FFh from the second
+two text rows below the game area (22 and 24), characters 80h-FFh from the second
 ROM font, and clipping at column 40.
 
 ### Machine-state harness
