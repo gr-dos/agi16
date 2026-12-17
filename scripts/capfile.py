@@ -88,8 +88,9 @@ CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
 
 def read_png(path):
     """A PNG file's pixels: (width, height, rows of (r, g, b)). Any
-    standard non-interlaced PNG; alpha is refused unless it is opaque
-    everywhere, since a translucent pixel has no one colour."""
+    standard non-interlaced PNG; transparency (alpha, or a tRNS chunk)
+    is refused unless every pixel is opaque, since a translucent pixel
+    has no one colour."""
     try:
         data = open(path, "rb").read()
     except OSError as e:
@@ -173,9 +174,13 @@ def read_png(path):
 
 
 def samples(path, line, w, channels, depth, ctype, palette, trns, y):
-    """One unfiltered row as (r, g, b) tuples."""
+    """One unfiltered row as (r, g, b) tuples. Transparency is checked
+    at the image's own sample depth, before anything is reduced to 8
+    bits: alpha must be its depth's maximum, and no pixel may be the
+    tRNS colour (for grey and RGB) or a tRNS entry below 255 (for a
+    palette)."""
     if depth == 16:
-        vals = [line[i] for i in range(0, len(line), 2)]   # high bytes
+        vals = [line[i] << 8 | line[i + 1] for i in range(0, len(line), 2)]
     elif depth == 8:
         vals = list(line)
     else:
@@ -183,8 +188,20 @@ def samples(path, line, w, channels, depth, ctype, palette, trns, y):
         mask = (1 << depth) - 1
         vals = [line[i // per] >> (8 - depth * (i % per + 1)) & mask
                 for i in range(w * channels)]
-    if ctype == 0 and depth < 8:
-        vals = [v * 255 // ((1 << depth) - 1) for v in vals]
+    top = (1 << depth) - 1
+    key = None
+    if trns is not None and ctype in (0, 2):
+        if len(trns) != 2 * channels:
+            raise CapError("%s: a tRNS chunk of %d bytes for colour type %d"
+                           % (path, len(trns), ctype))
+        key = tuple(trns[i] << 8 | trns[i + 1] for i in range(0, len(trns), 2))
+    elif trns is not None and ctype in (4, 6):
+        raise CapError("%s: a tRNS chunk with colour type %d" % (path, ctype))
+
+    def eight(v):
+        """A grey or colour sample as 8 bits."""
+        return v >> 8 if depth == 16 else v * 255 // top
+
     out = []
     for x in range(w):
         px = vals[x * channels:(x + 1) * channels]
@@ -195,14 +212,13 @@ def samples(path, line, w, channels, depth, ctype, palette, trns, y):
             if trns is not None and px[0] < len(trns) and trns[px[0]] != 255:
                 raise CapError("%s: (%d,%d) is not opaque" % (path, x, y))
             out.append(palette[px[0]])
-        elif ctype in (0, 4):
-            if ctype == 4 and px[1] != 255:
-                raise CapError("%s: (%d,%d) is not opaque" % (path, x, y))
-            out.append((px[0], px[0], px[0]))
-        else:
-            if ctype == 6 and px[3] != 255:
-                raise CapError("%s: (%d,%d) is not opaque" % (path, x, y))
-            out.append(tuple(px[:3]))
+            continue
+        colour = px[:1] if ctype in (0, 4) else px[:3]
+        if (ctype in (4, 6) and px[-1] != top) or \
+                (key is not None and tuple(colour) == key):
+            raise CapError("%s: (%d,%d) is not opaque" % (path, x, y))
+        c = [eight(v) for v in colour]
+        out.append((c[0], c[0], c[0]) if len(c) == 1 else tuple(c))
     return out
 
 

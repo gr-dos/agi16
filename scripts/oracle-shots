@@ -49,14 +49,22 @@ RUN.txt records, one "key: value" a line: the interpreter and its
 version (and for ScummVM the AGI version it said it emulates), the
 date, the command, the SHA-256 of every file of GAMEDIR and of DIR (the
 interpreter's files are named by hash only, never copied out), each
-action, and each screenshot missing.
+action, each screenshot missing, and the error that stopped the run, if
+one did.
+
+Every xdotool call is checked. A window search that finds nothing yet
+(status 1, no message) is waited out; any other failure, of the search,
+of focusing the window, placing the pointer or sending a key, stops the
+run with xdotool's message, since a key that was not delivered would
+make the screenshots after it wrong.
 
 The times are wall-clock times, not interpreter cycles: the interpreter
 runs the game at its own pace, so a shot shows the game at about that
 time. Choose times when the screen is still (docs/ORACLES.md,
 "Timing").
 
-Exits 0 if every screenshot was saved, 1 if not, 2 on bad arguments.
+Exits 0 if every screenshot was saved, 1 if not or if the run stopped
+(RUN.txt is written in both cases), 2 on bad arguments.
 
 This is a host-side test tool. It is not part of agi16.exe.
 """
@@ -127,9 +135,30 @@ def read_script(path):
     return actions
 
 
-def xdotool(*args):
-    return subprocess.run(("xdotool",) + args, capture_output=True,
-                          text=True).stdout.split()
+# how long to wait for the interpreter's window, in seconds
+WINDOW_WAIT = 10
+
+
+class RunError(Exception):
+    """A failure that stops the run, recorded in RUN.txt."""
+
+
+def xdotool(*args, missing_ok=False):
+    """xdotool's output, as words. A failure raises RunError with its
+    message; with missing_ok, status 1 with no message (a search that
+    found nothing) gives no words instead."""
+    try:
+        r = subprocess.run(("xdotool",) + args, capture_output=True,
+                           text=True)
+    except OSError as e:
+        raise RunError("xdotool: %s" % e.strerror)
+    if r.returncode == 0:
+        return r.stdout.split()
+    message = (r.stderr + r.stdout).strip()
+    if missing_ok and r.returncode == 1 and not message:
+        return []
+    raise RunError("xdotool %s failed (status %d): %s"
+                   % (" ".join(args), r.returncode, message or "no message"))
 
 
 def files_of(d):
@@ -209,8 +238,11 @@ def main():
         else:
             argv = dosbox_argv(tmp, interp, game, cmd)
         proc = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT)
+        error, missing = None, []
         try:
             missing = run(proc, actions, out)
+        except RunError as e:
+            error = str(e)
         finally:
             proc.terminate()
             try:
@@ -227,8 +259,12 @@ def main():
         record.insert(2, "emulates: %s"
                       % (emulates[0] if emulates else "unknown"))
     record += ["missing: %s" % name for name in missing]
+    if error:
+        record.append("error: %s" % error)
     with open(os.path.join(out, "RUN.txt"), "w") as f:
         f.write("".join(line + "\n" for line in record))
+    if error:
+        fail("%s (the interpreter's log:\n%s)" % (error, text))
     if missing:
         fail("no screenshot saved for %s (the interpreter's log:\n%s)"
              % (", ".join(missing), text))
@@ -272,18 +308,22 @@ def shot(window, path):
 
 def run(proc, actions, out):
     """Wait for the window, then do the actions; the shot names whose
-    screenshot never appeared."""
+    screenshot never appeared. RunError if the run cannot go on."""
     window = None
-    for _ in range(100):
+    deadline = time.monotonic() + WINDOW_WAIT
+    while window is None:
         if proc.poll() is not None:
-            fail("the interpreter exited with status %d" % proc.returncode)
-        ids = xdotool("search", "--onlyvisible", "--pid", str(proc.pid))
+            raise RunError("the interpreter exited with status %d"
+                           % proc.returncode)
+        ids = xdotool("search", "--onlyvisible", "--pid", str(proc.pid),
+                      missing_ok=True)
         if ids:
             window = ids[-1]
-            break
-        time.sleep(0.1)
-    if window is None:
-        fail("the interpreter's window did not appear")
+        elif time.monotonic() > deadline:
+            raise RunError("the interpreter's window did not appear in %d s"
+                           % WINDOW_WAIT)
+        else:
+            time.sleep(0.1)
     # keys go to the focused window as XTEST events, which SDL takes
     # like real ones. ScummVM draws its mouse pointer into the screen
     # even with the mouse disabled; parked on the bottom-right pixel,
@@ -292,17 +332,19 @@ def run(proc, actions, out):
     xdotool("windowfocus", "--sync", window)
     geom = dict(w.split("=", 1) for w in
                 xdotool("getwindowgeometry", "--shell", window) if "=" in w)
+    if not (geom.get("WIDTH", "").isdigit()
+            and geom.get("HEIGHT", "").isdigit()):
+        raise RunError("xdotool getwindowgeometry gave no size: %r" % geom)
     xdotool("mousemove", "--window", window,
-            str(int(geom.get("WIDTH", "1")) - 1),
-            str(int(geom.get("HEIGHT", "1")) - 1))
+            str(int(geom["WIDTH"]) - 1), str(int(geom["HEIGHT"]) - 1))
     start, missing = time.monotonic(), []
     for ms, kind_, arg in actions:
         delay = start + ms / 1000 - time.monotonic()
         if delay > 0:
             time.sleep(delay)
         if proc.poll() is not None:
-            fail("the interpreter exited with status %d before %d ms"
-                 % (proc.returncode, ms))
+            raise RunError("the interpreter exited with status %d before "
+                           "%d ms" % (proc.returncode, ms))
         if kind_ == "key":
             xdotool("windowfocus", "--sync", window)
             xdotool("key", arg)
@@ -312,4 +354,5 @@ def run(proc, actions, out):
     return missing
 
 
-main()
+if __name__ == "__main__":
+    main()

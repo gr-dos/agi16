@@ -30,9 +30,9 @@ runs their tests (`tests/host/oracle.sh`).
 | Script | Does |
 |---|---|
 | `scripts/shot-decode PNG OUT` | decodes a screenshot of the mode 0Dh screen into an agi16 capture file (ARCHITECTURE.md, "Framebuffer captures"). It accepts 320 × 200, or that scaled by whole numbers, and refuses a filtered or aspect-corrected image, a block of two colours, or a colour that is not within 8 levels of an EGA colour, naming the pixel |
-| `scripts/cap-diff A B` | compares two screens, each a capture, a screenshot, a dump's plane (`vis:DUMP`, `pri:DUMP`) or a hand-authored map's (`mapvis:MAP`, `mappri:MAP`). It reports the differing pixels in runs, either over the whole screen or over the game area alone in AGI pixels (`--game`). The oracle's game area may start on another line (`--top-a`), or its whole screen may sit lower (`--shift-a`). `--png` writes the screens, a difference image and a mask |
-| `scripts/oracle-shots` | runs a game under ScummVM, or under DOSBox-X with an interpreter directory and a DOS command, sends keys and takes screenshots at given times, and writes `RUN.txt`, the record of the run |
-| `scripts/oracle-compare` | runs the scenarios below under agi16 (DOSBox-X, key scripts) and under an oracle (`scummvm`, `sierra DIR CMD`, or `agi16` to check the pipeline), compares every screenshot with its references, and writes `REPORT.txt` |
+| `scripts/cap-diff A B` | compares two screens, each a capture, a screenshot, a dump's plane (`vis:DUMP`, `pri:DUMP`) or a hand-authored map's (`mapvis:MAP`, `mappri:MAP`). It reports the differing pixels in runs, either over the whole screen or over the game area alone in AGI pixels (`--game`). The oracle's game area may start on another line (`--top-a`), or its whole screen may sit lower or higher (`--shift-a`, up or down); the lines moved off the screen must be black, or that is a difference. It exits 0 for the same, 1 for a difference, 2 for an input error, and 3 when a game area is not whole AGI pixels (text over it). `--png` writes the screens, a difference image and a mask |
+| `scripts/oracle-shots` | runs a game under ScummVM, or under DOSBox-X with an interpreter directory and a DOS command, sends keys and takes screenshots at given times, and writes `RUN.txt`, the record of the run. A failed xdotool call (focusing the window, placing the pointer, sending a key) stops the run, and the error is recorded in `RUN.txt` |
+| `scripts/oracle-compare` | runs the scenarios below under agi16 (DOSBox-X, key scripts) and under an oracle (`scummvm`, `sierra DIR CMD`, or `agi16` to check the pipeline), compares every screenshot with its references, and writes `REPORT.txt`, giving each screenshot MATCH, DIFFER or ERROR. It exits 1 if anything is incomplete (an ERROR, or a run that failed), never for a DIFFER |
 
 `oracle-shots` and `oracle-compare` need an X display, `xdotool`,
 ImageMagick's `import`, DOSBox-X, and ScummVM for the ScummVM runs. Run
@@ -92,16 +92,35 @@ shown.
 | `prlines` ... `prctrl` | hand-written | each picture's `show.pri.screen` against the map's priority plane | 4, `pri` |
 | `qpri0` ... `qpri2` | Questive pictures | each picture's `show.pri.screen`, against agi16's priority plane. This is the oracle for the fixtures' priority planes (tests/expect/qpri/) | 4, `room`, `ego` (priority) |
 
-Each screenshot is compared in two ways:
+Each screenshot is compared with every reference, in two ways:
 
 - the **game area** alone, in AGI pixels, with the oracle's game area
-  starting at the line given by `--top`;
-- the **whole screen**, with the oracle's screen moved up `--top` − 8
-  lines. agi16 places the game area at line 8, and text windows are
-  placed with the game area.
+  starting at the line given by `--top` (0 to 32);
+- the **whole screen** (against agi16's captures), with the oracle's
+  screen moved up `--top` − 8 lines, or down if `--top` is below 8.
+  agi16 places the game area at line 8, and text windows are placed
+  with the game area. The lines moved off the screen must be black:
+  anything else there is a difference, so moving the screen cannot hide
+  content.
 
 A screen with text over the game area is not whole AGI pixels, so for
-such a screen only the whole screen is compared.
+such a screen only the whole screen is compared. When `--top` is not 8,
+the screens are also compared as drawn, with nothing moved, and that
+result is reported for the record.
+
+A reference matches when every comparison that applies matches; a
+game-area match whose whole screen differs is not a match. Every
+reference is tried, every variant included. Each screenshot is then:
+
+- **MATCH**: a reference matches;
+- **DIFFER**: none does. The closest is named (the fewest comparisons
+  that differ, then the fewest pixels), with its difference images;
+- **ERROR**: the comparison is incomplete: no screenshot, one that
+  cannot be decoded, a reference that is missing or cannot be read, or
+  a tool failure. Its diagnostics are in the report.
+
+A DIFFER is an observation; an ERROR is not, and is never recorded as
+one.
 
 ### Timing
 
@@ -167,7 +186,8 @@ the fixture's resources can load.
        xvfb-run -a -s '-screen 0 1024x768x24' \
            scripts/oracle-compare --only qpri0 agi16.exe OUTDIR-TOP \
            sierra /path/to/SQ2 SIERRA
-       python3 -I -c 'import sys; sys.path.insert(0, "scripts"); import capfile
+       python3 -I -c 'import sys; sys.dont_write_bytecode = True
+       sys.path.insert(0, "scripts"); import capfile
        p = capfile.read_cap("OUTDIR-TOP/qpri0/pri.cap")
        r = [y for y in range(200) if 4 in p[y]]; print(r[0], r[-1])'
 
@@ -181,7 +201,9 @@ the fixture's resources can load.
            sierra /path/to/SQ2 SIERRA
 
 6. Review `OUTDIR/REPORT.txt`, each scenario's screenshots
-   (`OUTDIR/SCENARIO/*.png`) and the difference images. Record the
+   (`OUTDIR/SCENARIO/*.png`) and the difference images. If
+   `oracle-compare` exited 1, or the report has any ERROR, the run is
+   incomplete: fix what the report names and run again. Record the
    results below, with `RUN.txt`'s versions and hashes, and open an
    issue for each difference that blocks milestone 1.
 

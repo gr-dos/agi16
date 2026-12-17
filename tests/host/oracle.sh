@@ -6,10 +6,13 @@
 # EGA's) into the same capture, and refuse anything it cannot decode
 # exactly, naming the pixel; scripts/cap-diff must compare captures,
 # screenshots, dumps and maps, whole or by game area, with the oracle's
-# game area lower or its screen moved; scripts/oracle-shots and
-# scripts/oracle-compare must reject bad arguments before starting
-# anything. The screenshots, captures and dumps are built here, without
-# the scripts' own code. Run by `make check`.
+# game area lower or higher or its screen moved, never hiding what is
+# moved off the screen; scripts/oracle-shots and scripts/oracle-compare
+# must reject bad arguments before starting anything, stop on a failed
+# xdotool call, and report an incomplete comparison as an ERROR, never
+# as a MATCH or a DIFFER. The screenshots, captures and dumps are built
+# here, without the scripts' own code; the interpreter, DOSBox-X, xdotool
+# and ImageMagick are replaced by fakes. Run by `make check`.
 
 set -u
 
@@ -18,10 +21,11 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/agi16-oracle.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 python3 -I - "$top" "$work" <<'PY'
-import os, struct, subprocess, sys, zlib
+import importlib.machinery, importlib.util, os, struct, subprocess, sys, zlib
 
 top, work = sys.argv[1], sys.argv[2]
 os.chdir(work)
+sys.dont_write_bytecode = True
 passed = failed = 0
 
 
@@ -218,6 +222,39 @@ lines = [bytes(c for x in range(320) for c in OFF[PATTERN[y][x]] + (
     (128,) if (x, y) == (3, 4) else (255,))) for y in range(200)]
 png("alpha.png", 320, 200, 6, 8, lines, 4)
 refused("a translucent pixel", "alpha.png", ["(3,4) is not opaque"])
+# transparency is checked at the image's own depth: alpha 0xFF00 is not
+# opaque, though its high byte is 255
+lines = []
+for y in range(200):
+    line = bytearray()
+    for x in range(320):
+        for v in OFF[PATTERN[y][x]]:
+            line += bytes([v, v])
+        line += b"\xff\x00" if (x, y) == (3, 4) else b"\xff\xff"
+    lines.append(bytes(line))
+png("alpha16.png", 320, 200, 6, 16, lines, 8)
+refused("16-bit alpha 0xFF00", "alpha16.png", ["(3,4) is not opaque"])
+rgb_png("alpha16ok.png", PATTERN, alpha=True, depth=16)
+decodes("RGBA, 16 bits, opaque", "alpha16ok.png", PATTERN)
+# tRNS: a grey or RGB image's transparent colour, at its own depth
+red = OFF[4]
+rgb_png("trns.png", PATTERN, trns=b"".join(bytes([0, v]) for v in red))
+refused("an RGB tRNS colour that is used", "trns.png", ["is not opaque"])
+rgb_png("trnsun.png", PATTERN, trns=b"\x00\x01\x00\x02\x00\x03")
+decodes("an RGB tRNS colour that is not used", "trnsun.png", PATTERN)
+rgb_png("trns16.png", PATTERN, depth=16,
+        trns=b"".join(bytes([v, v ^ 1]) for v in red))
+decodes("a 16-bit tRNS colour differing in its low bytes", "trns16.png",
+        PATTERN)
+png("greytrns.png", 320, 200, 0, 8,
+    [bytes([0, 0x55, 0xAA, 0xFF][(x + y) % 4] for x in range(320))
+     for y in range(200)], 1, trns=b"\x00\x55")
+refused("a grey tRNS level that is used", "greytrns.png", ["is not opaque"])
+rgb_png("trnsbad.png", PATTERN, trns=b"\x00\x01")
+refused("an RGB tRNS chunk of the wrong size", "trnsbad.png",
+        ["tRNS chunk of 2 bytes"])
+rgb_png("trnsrgba.png", PATTERN, alpha=True, trns=b"\x00\x01")
+refused("a tRNS chunk with alpha", "trnsrgba.png", ["tRNS chunk with colour"])
 rgb_png("inter.png", PATTERN, interlace=1)
 refused("an interlaced file", "inter.png", ["interlaced"])
 rgb_png("crc.png", PATTERN, crc_ok=False)
@@ -265,7 +302,7 @@ rc, out = cd("--max", "1", "a.cap", "b.cap")
 ok("cap-diff: --max", rc == 1 and len(out.splitlines()) == 3
    and "... " in out.splitlines()[-1], out)
 rc, out = cd("--game", "a.cap", "b.cap")
-ok("cap-diff: --game in AGI pixels", rc == 2 and
+ok("cap-diff: --game, not whole AGI pixels: status 3", rc == 3 and
    "screen pixels (300,60) and (301,60) differ" in out, out)
 C = [list(r) for r in A]
 C[50][20] = C[50][21] = 15
@@ -283,6 +320,30 @@ rc, out = cd("low.cap", "a.cap")
 ok("cap-diff: a lower game area differs", rc == 1, out)
 rc, out = cd("--shift-a", "8", "low.cap", "a.cap")
 ok("cap-diff: --shift-a", rc == 0, out)
+# what is moved off the screen must be black, or it is a difference
+clip = [list(r) for r in low]
+for x in range(4, 9):
+    clip[2][x] = 14
+write("clip.cap", clip)
+rc, out = cd("--shift-a", "8", "clip.cap", "a.cap")
+ok("cap-diff: --shift-a, non-black lines moved off", rc == 1 and
+   out.splitlines() == ["screen: 5 pixels of A moved off the screen are "
+                        "not black, x 4-8, y 2-2"], out)
+high = game(lambda x, y: (x + y) % 16, top=4)
+write("high.cap", high)
+rc, out = cd("--shift-a", "-4", "high.cap", "a.cap")
+ok("cap-diff: --shift-a, negative (a higher screen)", rc == 0, out)
+rc, out = cd("--game", "--top-a", "4", "high.cap", "a.cap")
+ok("cap-diff: --top-a below 8", rc == 0, out)
+hclip = [list(r) for r in high]
+hclip[198][100] = 9
+write("hclip.cap", hclip)
+rc, out = cd("--shift-a", "-4", "hclip.cap", "a.cap")
+ok("cap-diff: --shift-a negative, non-black lines moved off the bottom",
+   rc == 1 and "1 pixels of A moved off the screen are not black, x 100-100,"
+   " y 198-198" in out, out)
+rc, out = cd("high.cap", "a.cap")
+ok("cap-diff: without --shift-a nothing is moved", rc == 1, out)
 rgb_png("low.png", low)
 rc, out = cd("--game", "--top-a", "16", "low.png", "a.cap")
 ok("cap-diff: a screenshot as A", rc == 0, out)
@@ -340,6 +401,10 @@ for name, args in (("--top-a without --game", ("--top-a", "16", "a.cap",
                    ("a bad number", ("--max", "x", "a.cap", "a.cap")),
                    ("a game area off the screen", ("--game", "--top-a", "33",
                                                    "a.cap", "a.cap")),
+                   ("--shift-a 33", ("--shift-a", "33", "a.cap", "a.cap")),
+                   ("--shift-a -33", ("--shift-a", "-33", "a.cap", "a.cap")),
+                   ("--top-a -1", ("--game", "--top-a", "-1", "a.cap",
+                                   "a.cap")),
                    ("an unknown option", ("--nope", "a.cap", "a.cap"))):
     rc, out = cd(*args)
     ok("cap-diff refuses " + name, rc == 2, out)
@@ -382,8 +447,8 @@ rc, out = run("oracle-compare", "--only", "nosuch", "agi16.exe", "oc",
               "scummvm")
 ok("oracle-compare refuses an unknown scenario",
    rc == 2 and "no scenario nosuch" in out, out)
-rc, out = run("oracle-compare", "--top", "7", "agi16.exe", "oc", "scummvm")
-ok("oracle-compare refuses --top 7", rc == 2, out)
+rc, out = run("oracle-compare", "--top", "33", "agi16.exe", "oc", "scummvm")
+ok("oracle-compare refuses --top 33", rc == 2 and "0 to 32" in out, out)
 rc, out = run("oracle-compare", "agi16.exe", "oc", "sierra", "nodir",
               "SIERRA")
 ok("oracle-compare refuses a missing interpreter directory", rc == 2, out)
@@ -391,6 +456,246 @@ rc, out = run("oracle-compare", "--only", "hello", "agi16.exe", "oc",
               "agi16")
 ok("oracle-compare needs a display", rc == 2 and "no X display" in out
    and not os.path.exists("oc"), out)
+
+# ------------------------------------------------------------------
+# fakes: an interpreter, DOSBox-X, xdotool and ImageMagick's import,
+# behaving as FAKE_XDO says
+
+os.mkdir("bin")
+FAKES = {
+    "scummvm": """#!/bin/sh
+case "$1" in --version) echo "ScummVM fake"; exit 0 ;; esac
+exec sleep 30
+""",
+    "import": """#!/bin/sh
+case "$1" in -version) echo "Version: fake"; exit 0 ;; esac
+for a; do last=$a; done
+cp "$FAKE_PNG" "${last#png24:}"
+""",
+    "xdotool": """#!/bin/sh
+case "$1" in
+search)
+    case "$FAKE_XDO" in
+    nodisplay) echo "Error: Can't open display" >&2; exit 1 ;;
+    none) exit 1 ;;
+    esac
+    echo 42 ;;
+windowfocus)
+    [ "$FAKE_XDO" = focus ] && { echo "XGetInputFocus failed" >&2; exit 1; } ;;
+getwindowgeometry) echo WINDOW=42; echo WIDTH=320; echo HEIGHT=200 ;;
+key) [ "$FAKE_XDO" = key ] && { echo "no such key" >&2; exit 1; } ;;
+esac
+exit 0
+""",
+    "dosbox-x": """#!/bin/sh
+case "$1" in --version) echo "DOSBox-X fake"; exit 0 ;; esac
+exit 3
+""",
+}
+for name, text in FAKES.items():
+    open("bin/" + name, "w").write(text)
+    os.chmod("bin/" + name, 0o755)
+rgb_png("fake.png", A)
+FAKE_ENV = dict(os.environ, PATH=os.path.join(work, "bin") + ":"
+                + os.environ["PATH"], DISPLAY=":fake",
+                FAKE_PNG=os.path.join(work, "fake.png"))
+
+
+def run_fake(xdo, tool, *args):
+    r = subprocess.run((sys.executable, "-I", os.path.join(
+        top, "scripts", tool)) + args, capture_output=True, text=True,
+        env=dict(FAKE_ENV, FAKE_XDO=xdo))
+    return r.returncode, r.stdout + r.stderr
+
+
+def record(d):
+    try:
+        return open(os.path.join(d, "RUN.txt")).read()
+    except OSError:
+        return ""
+
+
+open("shots.txt", "w").write("100 key Return\n200 shot a\n")
+rc, out = run_fake("ok", "oracle-shots", "scummvm", "game", "os-ok",
+                   "shots.txt")
+ok("oracle-shots: a run with every call working", rc == 0 and
+   os.path.exists("os-ok/a.png") and "action: 100 key Return"
+   in record("os-ok") and "error:" not in record("os-ok"), out)
+for xdo, words in (("nodisplay", "xdotool search --onlyvisible --pid"),
+                   ("focus", "xdotool windowfocus --sync 42 failed"),
+                   ("key", "xdotool key Return failed (status 1): no such key")):
+    rc, out = run_fake(xdo, "oracle-shots", "scummvm", "game", "os-" + xdo,
+                       "shots.txt")
+    rec = record("os-" + xdo)
+    ok("oracle-shots: a failed xdotool call stops the run: " + xdo,
+       rc == 1 and "error: " + words in rec and words in out
+       and not os.path.exists("os-%s/a.png" % xdo), out + rec)
+
+# a window search that finds nothing is waited out, then reported
+loader = importlib.machinery.SourceFileLoader(
+    "oracle_shots", os.path.join(top, "scripts", "oracle-shots"))
+shots = importlib.util.module_from_spec(
+    importlib.util.spec_from_loader("oracle_shots", loader))
+loader.exec_module(shots)
+shots.WINDOW_WAIT = 0.3
+
+
+class Proc:
+    pid = 1
+
+    def poll(self):
+        return None
+
+
+os.environ.update(FAKE_ENV, FAKE_XDO="none")
+try:
+    shots.run(Proc(), [], "nowhere")
+    ok("oracle-shots: no window: an error", False)
+except shots.RunError as e:
+    ok("oracle-shots: no window: an error", "did not appear" in str(e),
+       str(e))
+os.environ["FAKE_XDO"] = "nodisplay"
+try:
+    shots.run(Proc(), [], "nowhere")
+    ok("oracle-shots: a search error is not waited out", False)
+except shots.RunError as e:
+    ok("oracle-shots: a search error is not waited out",
+       "Can't open display" in str(e), str(e))
+
+# ------------------------------------------------------------------
+# oracle-compare: each screenshot MATCH, DIFFER or ERROR
+
+loader = importlib.machinery.SourceFileLoader(
+    "oracle_compare", os.path.join(top, "scripts", "oracle-compare"))
+oc = importlib.util.module_from_spec(
+    importlib.util.spec_from_loader("oracle_compare", loader))
+loader.exec_module(oc)
+os.makedirs("oc-work")
+os.makedirs("oc-shots")
+
+
+def shot(name, pix):
+    rgb_png(os.path.join("oc-shots", name + ".png"), pix)
+
+
+def ref(n, v, cycle, pix):
+    write(os.path.join("oc-work", oc.cap_name(n, v, cycle)), pix)
+
+
+def judge(name, shotname, refs, top=8, scenario="ego"):
+    result, lines = oc.compare("oc-work", "oc-shots", 0, scenario, shotname,
+                               refs, top)
+    return result, "\n".join(lines)
+
+
+res, out = judge("none", "nope", ["cap:4"])
+ok("oracle-compare: no screenshot is an ERROR",
+   res == "ERROR" and "no screenshot" in out, out)
+open("oc-shots/bad.png", "w").write("not a png")
+res, out = judge("bad", "bad", ["cap:4"])
+ok("oracle-compare: an undecodable screenshot is an ERROR",
+   res == "ERROR" and "not decoded" in out and "not a PNG" in out, out)
+shot("s", A)
+res, out = judge("missing", "s", ["cap:4"])
+ok("oracle-compare: a missing reference is an ERROR",
+   res == "ERROR" and "no reference could be compared" in out
+   and "missing (agi16 did not capture it)" in out, out)
+open(os.path.join("oc-work", oc.cap_name(0, 0, 4)), "wb").write(b"short")
+res, out = judge("corrupt", "s", ["cap:4"])
+ok("oracle-compare: a corrupt reference is an ERROR, with its diagnostic",
+   res == "ERROR" and "5 bytes, expected" in out, out)
+res, out = judge("map", "s", ["mapvis:pics/nosuch.map"])
+ok("oracle-compare: a missing map is an ERROR",
+   res == "ERROR" and "nosuch.map: missing" in out, out)
+ref(0, 0, 4, A)
+res, out = judge("match", "s", ["cap:4"])
+ok("oracle-compare: MATCH", res == "MATCH" and
+   "game area MATCH; whole screen MATCH" in out, out)
+ref(0, 0, 5, B)
+res, out = judge("partial", "s", ["cap:5", "cap:4"])
+ok("oracle-compare: a later reference that matches is found",
+   res == "MATCH" and "MATCH cap:4" in out, out)
+open(os.path.join("oc-work", oc.cap_name(0, 0, 6)), "wb").write(b"short")
+res, out = judge("some", "s", ["cap:6", "cap:4"])
+ok("oracle-compare: a bad reference beside a match is still an ERROR",
+   res == "ERROR" and "some references could not be compared" in out
+   and "MATCH cap:4" in out, out)
+
+# text over the game area: only the whole screen is compared
+T = [list(r) for r in A]
+T[60][300] = 1
+shot("t", T)
+ref(0, 0, 7, T)
+res, out = judge("text", "t", ["cap:7"])
+ok("oracle-compare: text over the game area, whole screen MATCH",
+   res == "MATCH" and "game area (text over it); whole screen MATCH" in out,
+   out)
+res, out = judge("textdiffer", "t", ["cap:4"])
+ok("oracle-compare: text over the game area, whole screen DIFFER",
+   res == "DIFFER" and "whole screen DIFFER (screen: 1 pixels differ" in out
+   and os.path.exists("oc-shots/t-screen-diff.png"), out)
+
+# every variant is tried: a game-area match whose whole screen differs
+# loses to a later variant that matches both
+W = [list(r) for r in A]
+for x in range(10):
+    W[190][x] = 15
+shot("w", A)
+ref(0, 0, 4, A)
+write(os.path.join("oc-work", oc.cap_name(0, 0, 4)), W)
+write(os.path.join("oc-work", oc.cap_name(0, 1, 5)), A)
+write(os.path.join("oc-work", oc.cap_name(0, 2, 6)), W)
+res, out = judge("variants", "w", ["cap:4"], scenario="quit")
+ok("oracle-compare: the variant matching the whole screen is chosen",
+   res == "MATCH" and "MATCH cap:5/1" in out, out)
+write(os.path.join("oc-work", oc.cap_name(0, 1, 5)), W)
+res, out = judge("variants differ", "w", ["cap:4"], scenario="quit")
+ok("oracle-compare: a game-area match alone is a DIFFER",
+   res == "DIFFER" and "game area MATCH; whole screen DIFFER" in out, out)
+
+# the closest reference is named, and the images written
+C2 = [list(r) for r in A]
+for x in range(0, 40):
+    C2[100][x] = (C2[100][x] + 1) % 16
+write(os.path.join("oc-work", oc.cap_name(0, 0, 8)), C2)
+write(os.path.join("oc-work", oc.cap_name(0, 0, 9)), C)
+shot("c", A)
+res, out = judge("closest", "c", ["cap:8", "cap:9"])
+ok("oracle-compare: DIFFER names the closest reference",
+   res == "DIFFER" and "closest cap:9" in out
+   and os.path.exists("oc-shots/c-game-diff.png"), out)
+
+# a game area above line 8 (--top 4), and one at 16 with something
+# moved off the screen
+shot("hi", high)
+ref(0, 0, 4, A)
+write(os.path.join("oc-work", oc.cap_name(0, 0, 4)), A)
+res, out = judge("top 4", "hi", ["cap:4"], top=4)
+ok("oracle-compare: --top 4", res == "MATCH" and "moved down 4 lines" in out
+   and "whole screen as drawn, for the record: screen:" in out, out)
+shot("clip", clip)
+res, out = judge("clipped", "clip", ["cap:4"], top=16)
+ok("oracle-compare: content moved off the screen is a DIFFER",
+   res == "DIFFER" and "moved off the screen are not black" in out, out)
+
+# agi16's runs: a DOSBox-X that fails is reported
+os.environ["PATH"] = FAKE_ENV["PATH"]
+os.makedirs("oc-run")
+errors = oc.run_agi16("oc-run", "agi16.exe", ["hello"])
+ok("oracle-compare: a failed DOSBox-X run is reported",
+   any("DOSBox-X exited with status 3" in e for e in errors)
+   and any("no output" in e for e in errors), "\n".join(errors))
+
+# a whole run that cannot compare anything: ERROR, status 1, REPORT.txt
+rc, out = run_fake("nodisplay", "oracle-compare", "--only", "qpri0",
+                   "agi16.exe", "oc-all", "scummvm")
+rep = open("oc-all/REPORT.txt").read() if os.path.exists(
+    "oc-all/REPORT.txt") else ""
+ok("oracle-compare: an incomplete run exits 1 and writes its report",
+   rc == 1 and "DOSBox-X exited with status 3" in rep
+   and "ERROR oracle run (status 1)" in rep and "Can't open display" in rep
+   and "pri: ERROR no screenshot" in rep
+   and rep.rstrip().endswith("0 MATCH, 0 DIFFER, 1 ERROR"), out + rep)
 
 print("oracle: %d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)
