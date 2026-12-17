@@ -86,6 +86,10 @@ test: agi16.exe build/state.exe
 	@size=$$(wc -c < agi16.exe); echo "agi16.exe: $$size bytes (limit $(EXE_MAX))"; \
 	  [ $$size -le $(EXE_MAX) ] || { echo "agi16.exe is larger than $(EXE_MAX) bytes" >&2; exit 1; }
 	sh tests/run.sh $(CURDIR)/agi16.exe $(CURDIR)/build/state.exe
+	@# agi16 against the approved oracle screenshots (tests/expect/screens)
+	d=$$(mktemp -d "$${TMPDIR:-/tmp}/agi16-approved.XXXXXX") \
+	  && python3 -I scripts/oracle-compare agi16.exe "$$d/out" approved \
+	  && rm -rf "$$d"
 
 # The fixture baseline (tests/fixtures/README.md): the checksums match and
 # the command report regenerates identically.
@@ -97,7 +101,9 @@ FIXTURES := hello room ego world
 # name (tests/host/dumpdiff.sh), that the oracle tools decode screenshots
 # and compare screens (tests/host/oracle.sh), that tests/expect/qpri/MANIFEST still names the
 # fixture pictures behind the qpri games (scripts/qpri-manifest,
-# tests/host/qpri.sh), and that only src/dosio.c does file I/O, so that every DOS
+# tests/host/qpri.sh), that tests/expect/screens/MANIFEST still has each
+# scenario screenshot's key (scripts/screens-manifest,
+# tests/host/screens.sh), and that only src/dosio.c does file I/O, so that every DOS
 # file call is checked for critical errors (docs/HARDWARE.md).
 FILE_IO := \b(_dos_(open|creat|read|write|close)|fopen|freopen|open|creat|read|write|lseek|close|remove|unlink|rename|chsize)[[:space:]]*\(
 
@@ -113,6 +119,8 @@ check:
 	sh tests/host/harness.sh
 	python3 -I scripts/qpri-manifest
 	sh tests/host/qpri.sh
+	python3 -I scripts/screens-manifest
+	sh tests/host/screens.sh
 	cd tests/fixtures && sha256sum --quiet -c SHA256SUMS
 	python3 -I scripts/agi-opcodes $(addprefix tests/fixtures/,$(FIXTURES)) \
 	  | diff -u tests/fixtures/opcodes.tsv -

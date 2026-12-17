@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Check, rewrite or look up the approved oracle screenshots.
+
+usage: scripts/screens-manifest [OPTIONS]
+       scripts/screens-manifest [OPTIONS] --write
+       scripts/screens-manifest [OPTIONS] --key SCENARIO SHOT
+       scripts/screens-manifest [OPTIONS] --expect SCENARIO SHOT KIND
+       scripts/screens-manifest [OPTIONS] --top SCENARIO SHOT KIND
+
+With no action, builds every scenario's game (as scripts/oracle-compare
+does), works out each screenshot's key (scripts/screens.py) and checks
+that tests/expect/screens/MANIFEST lists every screenshot with that
+key, and that every approved screenshot there (KEY.KIND, KIND
+sierra.cap or scummvm.cap) has a valid KEY.KIND.oracle sidecar naming
+its interpreter and belongs to an entry. Prints each problem and exits
+1; `make check` runs it.
+
+--write rewrites the manifest with the keys now. It refuses, leaving
+the manifest as it was, while an approved screenshot would belong to no
+entry: delete the approvals of the screens that changed first, and
+review again (tests/expect/screens/README.md).
+
+--key prints a screenshot's key. --expect prints the path of its
+approved KIND screenshot, and --top the screen line its game area
+starts on (its sidecar's top); both exit 1 if there is none.
+
+Options, for tests/host/screens.sh: --games DIR (games already built,
+instead of building them), --manifest FILE, --approved DIR
+(tests/expect/screens).
+
+This is a host-side test tool. It is not part of agi16.exe.
+"""
+
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import qpri  # noqa: E402
+import screens  # noqa: E402
+
+ACTIONS = {"--write": 0, "--key": 2, "--expect": 3, "--top": 3}
+
+
+def fail(msg, status=1):
+    sys.stderr.write("screens-manifest: %s\n" % msg)
+    sys.exit(status)
+
+
+def main():
+    args = sys.argv[1:]
+    games, manifest, approved = None, screens.MANIFEST, screens.SCREENS
+    action, operands = "check", []
+    while args:
+        a = args.pop(0)
+        if a in ("--games", "--manifest", "--approved"):
+            if not args:
+                fail("%s needs a value" % a, 2)
+            v = args.pop(0)
+            if a == "--games":
+                games = v
+            elif a == "--manifest":
+                manifest = v
+            else:
+                approved = v
+        elif a in ACTIONS:
+            if len(args) < ACTIONS[a] or action != "check":
+                sys.stderr.write(__doc__)
+                sys.exit(2)
+            action, operands = a[2:], [args.pop(0)
+                                       for _ in range(ACTIONS[a])]
+        else:
+            sys.stderr.write(__doc__)
+            sys.exit(2)
+    try:
+        computed = screens.built_entries(games)
+        found, errs = screens.approvals(approved)
+        if action == "write":
+            errs += screens.check(computed, computed, found)
+            if errs:
+                for e in errs:
+                    sys.stderr.write("screens-manifest: %s\n" % e)
+                fail("not written: see tests/expect/screens/README.md")
+            with open(manifest + ".new", "w") as f:
+                f.write(screens.manifest_text(computed))
+            os.replace(manifest + ".new", manifest)
+            return
+        listed = screens.read_manifest(manifest)
+        errs += screens.check(computed, listed, found)
+    except (OSError, UnicodeDecodeError, qpri.QpriError,
+            screens.ScreensError) as e:
+        fail(str(e))
+    if errs:
+        for e in errs:
+            sys.stderr.write("screens-manifest: %s: %s\n" % (manifest, e))
+        fail("see tests/expect/screens/README.md")
+    if action == "check":
+        return
+    name, shot = operands[:2]
+    k = {(s, n): k for s, n, k in listed}.get((name, shot))
+    if k is None:
+        fail("%s %s is not in %s" % (name, shot, manifest))
+    if action == "key":
+        print(k)
+        return
+    hit = screens.lookup(approved, k, operands[2])
+    if hit is None:
+        fail("%s %s (%s): no approved %s" % (name, shot, k, operands[2]))
+    print(hit[0] if action == "expect" else hit[1])
+
+
+if __name__ == "__main__":
+    main()
