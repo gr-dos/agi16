@@ -261,24 +261,28 @@ the capture is stored under its picture's hash as the oracle drew it,
 and its sidecar records the review and `top`, the line the capture's
 game area starts on.
 
-| Picture | Oracle | Reviewed | `top` |
-|---|---|---|---|
-| `qpri0` (room:0) | ScummVM 2026.1.0, emulating 2.917 | 2026-12-16 | 16 |
-| `qpri1` (ego:0, world:0) | ScummVM 2026.1.0, emulating 2.917 | 2026-12-16 | 16 |
-| `qpri2` (world:1) | ScummVM 2026.1.0, emulating 2.917 | 2026-12-16 | 16 |
+| Picture | Kind | Oracle | Reviewed | `top` |
+|---|---|---|---|---|
+| `qpri0` (room:0) | `pri.cap` | ScummVM 2026.1.0, emulating 2.917 | 2026-12-16 | 16 |
+| `qpri1` (ego:0, world:0) | `pri.cap` | ScummVM 2026.1.0, emulating 2.917 | 2026-12-16 | 16 |
+| `qpri2` (world:1) | `pri.cap` | ScummVM 2026.1.0, emulating 2.917 | 2026-12-16 | 16 |
+| `qpri0` (room:0) | `sierra.pri.cap` | Sierra 2.936 (Space Quest II 2.0D/F) | 2026-12-16 | 0 |
+| `qpri1` (ego:0, world:0) | `sierra.pri.cap` | Sierra 2.936 (Space Quest II 2.0D/F) | 2026-12-16 | 0 |
+| `qpri2` (world:1) | `sierra.pri.cap` | Sierra 2.936 (Space Quest II 2.0D/F) | 2026-12-16 | 0 |
 
 Each was checked against the priority drawing its picture's commands
-call for, and matches agi16's capture of the same game. These are
-ScummVM observations, not 2.936 ones. qpri0's picture draws no priority,
-so it shows only the default fill and where the game area sits. No test
-reads these oracles yet; one that does takes the oracle's game area
-from `scripts/qpri-manifest --top NAME pri.cap`.
+call for, and matches agi16's capture of the same game. The 2.936 ones
+come from the run with agi16 at line 0 (below; its record is
+`docs/oracle-runs/2026-12-16-sierra-2.936-line0.txt`), and each one's
+game area is the same, pixel for pixel, as ScummVM's for the same
+picture. qpri0's picture draws no priority, so it shows only the
+default fill and where the game area sits. No test reads these oracles
+yet; one that does takes the oracle's game area from `scripts/qpri-manifest
+--top NAME KIND`.
 
 Nothing else is approved: the `room`, `ego`, `world` and window
-screens have no approval format yet. The 2.936 comparisons have been
-made (below, "Sierra 2.936"), but no capture from them has been reviewed
-and approved: that is still to be done, by a person, as for the
-ScummVM captures above.
+screens have no approval format yet, so their 2.936 screenshots, which
+match agi16's (below), are observations, not approved captures.
 
 ### ScummVM, 2026-12-11
 
