@@ -217,11 +217,12 @@ for name, args in (("--top with approved", ("--top", "8", "agi16.exe",
        out)
 
 os.mkdir("none")
+SHOTS = sum(len(scenarios.shots(n)) for n in scenarios.SCENARIOS)
 rc, out = run("oracle-compare", "--approved", "none", "agi16.exe", "oc-none",
               "approved")
 ok("approved, none: NOT APPROVED, no display needed, status 0",
-   rc == 0 and out.rstrip().endswith("0 MATCH, 0 DIFFER, 0 ERROR, 24 NOT "
-                                     "APPROVED")
+   rc == 0 and out.rstrip().endswith("0 MATCH, 0 DIFFER, 0 ERROR, %d NOT "
+                                     "APPROVED" % SHOTS)
    and os.path.exists("oc-none/REPORT.txt"), out)
 
 # an approval for the real hello game's window: agi16 is run, here by a
@@ -260,8 +261,8 @@ ok("approved: a failed agi16 run is an error, status 1",
 rc, out = run("oracle-compare", "--require-approved", "--approved", "none",
               "agi16.exe", "oc-req-all", "approved")
 ok("--require-approved, none approved: status 1",
-   rc == 1 and out.rstrip().endswith("0 MATCH, 0 DIFFER, 24 ERROR, 0 NOT "
-                                     "APPROVED"), out)
+   rc == 1 and out.rstrip().endswith("0 MATCH, 0 DIFFER, %d ERROR, 0 NOT "
+                                     "APPROVED" % SHOTS), out)
 rc, out = run("oracle-compare", "--only", "hello,room", "--require-approved",
               "--approved", "one", "agi16.exe", "oc-req-one", "approved",
               env=dict(os.environ, DISPLAY="",
