@@ -506,6 +506,8 @@ case "$1" in
     [ "$FAKE_XDO" = version ] && { echo "boom" >&2; exit 1; }
     echo; echo "DOSBox-X version fake"; exit 1 ;;
 esac
+# a DOS program's output: bytes that are not UTF-8
+[ "$FAKE_XDO" = bytes ] && printf 'C:\\\\>\\377\\376\\n'
 exit 3
 """,
 }
@@ -577,6 +579,15 @@ rc, out = run_fake("ok", "oracle-shots", "dosbox", "game", "os-dos",
 rec = record("os-dos")
 ok("oracle-shots: DOSBox-X's version, and an interpreter that exits",
    rc == 1 and "version: DOSBox-X version fake" in rec
+   and "error: the interpreter exited with status 3" in rec, out + rec)
+
+# DOSBox-X's log holds the DOS program's output, which need not be
+# UTF-8: it is still read, and shown, not a traceback
+rc, out = run_fake("bytes", "oracle-shots", "dosbox", "game", "os-bytes",
+                   "shots.txt", "GO")
+rec = record("os-bytes")
+ok("oracle-shots: an interpreter log that is not UTF-8",
+   rc == 1 and "Traceback" not in out and "C:\\>\ufffd\ufffd" in out
    and "error: the interpreter exited with status 3" in rec, out + rec)
 
 # a window search that finds nothing is waited out, then reported

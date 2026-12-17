@@ -1,0 +1,11 @@
+reviewer: Graham Ollis
+date: 2026-12-17
+interpreter: sierra-2.936
+version: Space Quest II 2.0D/F's interpreter (AGI 2.936), under DOSBox-X 2026.01.02 SDL2
+top: 0
+note: captured as drawn: 320x200 screen, game area from line 0 (top), as 2.936 draws a game with no configure.screen
+note: scenario tmsg, screenshot m4; scripts/oracle-compare --only tcontrol,tvis,tmsg agi16.exe OUTDIR sierra SQ2 SIERRA under xvfb-run, on d04a669 with #28's scenarios; window grab, decoded by scripts/shot-decode
+note: run record: docs/oracle-runs/2026-12-17-sierra-2.936-visible.txt (interpreter files by SHA-256 only)
+note: the screenshot reviewed came from an earlier, unrecorded run of the same scenario; this run's capture is the same, byte for byte
+note: reviewed: message 4, 35 x's with no space, broken hard after 30
+note: against agi16's capture cap:4: same, pixel for pixel

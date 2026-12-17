@@ -55,6 +55,9 @@ docs/COVERAGE.md.
     tmsg, tquit, tquit2, tvis, twindow, tloop
             message windows and the quit prompt (TEXT_GAMES), whose
             windows tests/run.sh checks against captures
+    tcontrol
+            CONTROL's branches, then a window showing the variable each
+            branch set, so that an oracle's screen shows them
     ssnd, srep, srep2, sstop, sroom, squit, serr, sf9, snl, sown
             sounds 0 (60 ticks) and 1 (50 seconds) played, replaced,
             stopped, cut off by new.room, quit and an error, and with f9
@@ -749,6 +752,14 @@ CONTROL = (
     + IF(OR(NOT(isset(5)), isset(5)), assignn(59, 1))
     + RETURN
 )
+
+# CONTROL's branches made visible (TEXT_GAMES): run in cycle 1 (f5 set),
+# then each branch's variable, v50-v59, shown in a window waiting for a
+# key. It should read "1 2 1 2 1 1 0 1 0 1"
+TEXT_GAMES["tcontrol"] = (
+    [OPIC_BLANK],
+    timeline({1: room(0) + CONTROL[:-len(RETURN)] + PRINT(1)}),
+    [b" ".join(b"%%v%d" % v for v in range(50, 60))])
 
 
 # The sound games (SOUND_GAMES): a sound resource is 4 voice offsets,

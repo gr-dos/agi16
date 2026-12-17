@@ -1,0 +1,83 @@
+# The record of oracle runs, written by scripts/oracle-record
+# (docs/ORACLES.md). Hashes only: no interpreter or game file
+# is kept.
+run-by: Graham Ollis, with Claude Code, on Graham's own machine
+commit: d04a6691e8874e15e0ef4de6be0324f4a0ec393c
+questive: ccbdf8e9319a98175881aadf78ffe12ed0ced4d0
+recorded: 2026-12-17
+note: interpreter: Space Quest II 2.0D/F's 2.936; command SIERRA
+note: #28's scenarios tcontrol, tvis and tmsg (uncommitted on d04a669), under xvfb-run; every scenario with the default --top 0
+
+run 1 of 1
+agi16.exe: 01d13ebf4a0af0bd677d13fc7cde18010b9ed16e971a75c9511dec52f7bc6be7
+interpreter: dosbox
+version: DOSBox-X version 2026.01.02 SDL2, copyright 2011-2026 The DOSBox-X Team.
+command: SIERRA
+date: 2026-12-17
+screenshot: window grab, Version: ImageMagick 7.1.2-18 Q16 x86_64 23822 https://imagemagick.org
+interp-file: 2d4c5389e6665570f83f024cdbe9b369d048b864183d2921ca45e7f6758021cc AGI
+interp-file: b145061a2385d65060d944ad3a2e39a421037d11970f0dcddff4049909c04bf9 AGIDATA.OVL
+interp-file: 15d34e22ec347684d687f52126d1fa841c9890e2dca0979a44280ea60d59d7d1 CGA_GRAF.OVL
+interp-file: 1fdf25c213c081023605147b16e41e5859ed9d929b87bebd89af62c61b8e650f EGA_GRAF.OVL
+interp-file: d670b9ad81492f6894481553a0b71d4ffb16c60dfb8868a47ae8ab5207fb06fa HGC_FONT
+interp-file: fac72c92f45341dd6859d64fea923169550a1d39b66f3b36a0cdfc93d8618288 HGC_GRAF.OVL
+interp-file: 3747b13b930b43a28eb9251ce06d01494ae8c52138018c0863e44b8b15814015 HGC_OBJS.OVL
+interp-file: 44f738f0896e1ef69ad2329d19a9378651277c72d32dd26e3e2a28bb4fcca7f5 IBM_OBJS.OVL
+interp-file: 3df3460f286212fc6d7c790bc848ea95917dab8361c330d2da315a239409e284 JR_GRAF.OVL
+interp-file: 04be812d4f645888a08f12b6994fa5984c7bae32cc16760ebc8e55ce9a9fb4b2 SIERRA.COM
+interp-file: 424b524c8f40cc03da64d74f4b6380f4c2302be8db649c28f913e24334717520 SIERRA.INF
+interp-file: 24994e1d7f5c335c56199d5042a28838bfdeee619e161625bd217c48d14acd45 SQ21589
+interp-file: d11ac7bcfbef054f4875dc976d5b0c021394da080bebceabaad58492388ecf41 VG_GRAF.OVL
+scenario: tcontrol
+  file: 709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: 34ee19939a1f7d342cf53611bfff97c955f8d0424f350a1f5e41bd3ec029755f PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: c580696817708a10f036ea2c2bb60dfee0b46283a91d7acaa114b783ec61502a VIEWDIR
+  file: 19566343eef22a8c2764dfedc259227bfea9960f1380e6df00f635c84656d6ce VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 3000 shot window
+scenario: tmsg
+  file: 709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: 6aaa1bfe798613c13056f0f44e1c7f5571652b1921580e973dad590ea1e1c922 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: 59a4fe30b63ab0fef5da61c93eea0037f965be14c6b6564608c285c39c38306d VIEWDIR
+  file: 2fb31c135f05db252db7be4a540e2b692bac36a5cdcd29a7c15fa7b50a3e2273 VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 3500 key Return
+  action: 5500 key Return
+  action: 7000 shot m4
+  action: 7500 key Return
+  action: 9000 shot m5
+  action: 9500 key Return
+  action: 11000 shot m6
+  action: 11500 key Return
+scenario: tvis
+  file: 709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: 02872fbece32f946b47fb589e9a005bce18ffc5eead793ac3255f6005c0fe159 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: 81b34c63825eeb54f853543132a5b17f751770d2a86b8426fe55365624e78ecf VIEWDIR
+  file: d7fefacfd0e1256f910cbfd5450e235b086fd86375ccc1914c0d418b063126e9 VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 3000 shot w2
+  action: 3500 key Return
+  action: 5500 shot w4
+  action: 6000 key Return
+  action: 8000 shot w8
+  action: 8500 key Return
+report:
+  oracle: dosbox (SIERRA)
+  game area of the oracle from line 0
+  tcontrol (tcontrol):
+    window: MATCH cap:1: game area (text over it); whole screen MATCH
+  tvis (tvis):
+    w2: MATCH cap:2: game area (text over it); whole screen MATCH
+    w4: MATCH cap:4: game area (text over it); whole screen MATCH
+    w8: MATCH cap:8: game area (text over it); whole screen MATCH
+  tmsg (tmsg):
+    m4: MATCH cap:4: game area (text over it); whole screen MATCH
+    m5: MATCH cap:5: game area (text over it); whole screen MATCH
+    m6: MATCH cap:6: game area (text over it); whole screen MATCH
+  7 MATCH, 0 DIFFER, 0 ERROR

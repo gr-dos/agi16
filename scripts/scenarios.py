@@ -75,6 +75,36 @@ SCENARIOS = {
                "back": ["cap:85"]},
               3),   # ego's cel on arrival depends on the cycle Right
                     # was pressed: variants 1 and 2 press it later
+    # CONTROL's branches (or, not, else, goto, short-circuits), each
+    # branch's variable shown in a window: "1 2 1 2 1 1 0 1 0 1"
+    "tcontrol": ("tcontrol", 2,
+                 ["1 capture", "1 reply enter"],
+                 ["3000 shot window"],
+                 {"window": ["cap:1"]}),
+    # windows and pictures not shown (make-fixtures, TEXT_GAMES): cycle 2
+    # a window over blue drawn but not shown; 3 a window left up (f15),
+    # replaced by 4's; 5 show.pic; 6 a window left up, 7 draw.pic (not
+    # shown) under it, replaced by 8's. What is left after 8's closes
+    # differs in 2.936 (docs/ORACLES.md): no screenshot of it yet
+    "tvis": ("tvis", 9,
+             ["2 capture", "2 reply enter", "4 capture", "4 reply enter",
+              "8 capture", "8 reply enter"],
+             ["3000 shot w2", "3500 key Return", "5500 shot w4",
+              "6000 key Return", "8000 shot w8", "8500 key Return"],
+             {"w2": ["cap:2"], "w4": ["cap:4"], "w8": ["cap:8"]}),
+    # tmsg's windows (TMSG) of cycles 4-6: a hard break, an escaped
+    # space and too verbose, each waiting for a key. Cycle 2's (\%x) differs in 2.936
+    # and leaves a mark that cycle 3's shows (docs/ORACLES.md), so both
+    # are answered but not shot; from cycle 7 on, not yet
+    "tmsg": ("tmsg", 7,
+             ["2 reply enter", "3 reply enter",
+              "4 capture", "4 reply enter", "5 capture", "5 reply enter",
+              "6 capture", "6 reply enter"],
+             ["3500 key Return", "5500 key Return",
+              "7000 shot m4", "7500 key Return",
+              "9000 shot m5", "9500 key Return", "11000 shot m6",
+              "11500 key Return"],
+             {"m%d" % c: ["cap:%d" % c] for c in (4, 5, 6)}),
 }
 # agi16's own capture of each screenshot whose references are only maps
 # (tests/expect/pics): what an approved screenshot is compared with

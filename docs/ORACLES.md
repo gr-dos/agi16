@@ -94,6 +94,9 @@ shown.
 | `plines` ... `pctrl` | hand-written | each picture against its hand-authored map's visual plane | 4, `pri` |
 | `prlines` ... `prctrl` | hand-written | each picture's `show.pri.screen` against the map's priority plane | 4, `pri` |
 | `qpri0` ... `qpri2` | Questive pictures | each picture's `show.pri.screen`, against agi16's priority plane. This is the oracle for the fixtures' priority planes (tests/expect/qpri/) | 4, `room`, `ego` (priority) |
+| `tcontrol` | tcontrol | the `control` fixture's branches (`or`, `not`, `else`, `goto`, short-circuits), then a window showing the variable each set: `1 2 1 2 1 1 0 1 0 1` | 4, `control` |
+| `tvis` | tvis | a window over a picture drawn but not shown (w2); a window replacing one left open with `f15` (w4); a window after `draw.pic` with no `show.pic` (w8) | task `text` |
+| `tmsg` | tmsg | message windows: a hard break at 30 characters (m4), an escaped space that does not break (m5), "Message too verbose" (m6) | task `text` |
 
 Each screenshot is compared with every reference, in two ways:
 
@@ -231,20 +234,27 @@ not observed is still to be observed by another means, or by hand.
   stops ego.
 - **The horizon** is not reached. The `ego` walks are stopped by
   control lines first: walking up stops at y 114, and walking left at
-  x 77. Blocking at the horizon (row 36) is not observed.
-- **Control flow** (`or`, `else`; the `control` fixture) shows nothing on
-  the screen, so it is not observed. Observing it would need a
-  hand-written game that shows its branches, for example in its
-  pictures.
+  x 77. Blocking at the horizon (row 36) is not observed. A scenario
+  that set ego walking up (`v6` = 1, from the logic, in cycle 1) on an
+  open picture did not move ego at all in 2.936, where agi16 walked it
+  to the horizon (seen in a run whose record is incomplete, 2026-12-17);
+  a scenario that walks ego with the Up key is still to be written.
+- **Control flow** (`or`, `else`; the `control` fixture) is observed
+  through `tcontrol`, which runs the fixture's branches and then shows
+  the variable each one set in a window. Only those branches are
+  observed.
 - **Sound.** ScummVM runs muted, and a screenshot cannot show PC speaker
   timing or the completion flag, so neither is observed. Observing them
   would need an audio capture of 2.936 (DOSBox-X can record the speaker
   as a wave file) or a hand-written game that shows `f`-flag changes on
   the screen. The `sound` scenarios are not observed.
-- **Text-window behaviour** beyond `print` and the quit prompt is not
-  covered: `f15` (a window left open), `v21`, a window between
-  `draw.pic` and `show.pic`, and the OBSERVATIONS.md "To be observed"
-  list.
+- **Text-window behaviour.** `tvis` and `tmsg` observe a window left
+  open with `f15` and replaced, a window between `draw.pic` and
+  `show.pic`, a hard break, an escaped space and "Message too verbose".
+  Not covered: `v21`'s timed window, substitutions, the other too-verbose
+  cases, the quit prompt with `f15` or `v21`, what a window leaves when
+  it closes after `draw.pic`, and the OBSERVATIONS.md "To be observed"
+  list. Some of these differ in 2.936 (Results, 2026-12-17).
 - **`show.pri.screen`** is observed only while it waits for its key:
   the game area (its priority colours) and the rest of the screen.
 - **The status line and input line** are off in every fixture, so they
@@ -294,6 +304,13 @@ the eight map screens (`plines` ... `prctrl`) are also the same, pixel
 for pixel, as their hand-authored maps, and the three `qpri` ones are
 the pictures approved above. `make test` compares agi16 with all of
 them.
+
+The screenshots of `tcontrol`, `tvis` and `tmsg` (#28; 7 screens) are
+approved 2.936 ones too, reviewed by Graham Ollis on 2026-12-17, from
+the run recorded in `docs/oracle-runs/2026-12-17-sierra-2.936-visible.txt`
+(`top: 0`). The screenshots reviewed came from earlier runs of the same
+scenarios, not recorded; the recorded run's captures are the same, byte
+for byte.
 
 ### ScummVM, 2026-12-11
 
@@ -419,3 +436,32 @@ moved up 16 lines, in one full run. In a second, quit's prompt was a
 DIFFER: ScummVM's screenshot at 6000 ms showed no prompt yet (its
 timing, not agi16's), the kind of difference to look at in the
 screenshot before believing.
+
+### Sierra 2.936, scenarios that show control flow and windows (#28), 2026-12-17
+
+The same interpreter files and DOSBox-X, agi16 at `d04a669` with #28's
+scenarios, under `xvfb-run`, `--top 0`: `tcontrol`, `tvis` and `tmsg`,
+**7 MATCH, 0 DIFFER, 0 ERROR**, each on the whole screen as drawn. The
+record is `docs/oracle-runs/2026-12-17-sierra-2.936-visible.txt`.
+
+Earlier runs of #28's first scenarios showed these differences. They
+ran on the desktop's X display, not `xvfb-run`, and their record is
+incomplete (one stopped at an `oracle-shots` crash on DOSBox-X's log,
+since fixed), so they are not recorded: each is to be observed again,
+with its own scenario, before agi16 changes.
+
+- **A window closed after `draw.pic` with no `show.pic`** (`tvis`,
+  cycle 8's window closed): 2.936 leaves the window's area white, the
+  unshown picture 0; agi16 restores the blue screen that was shown.
+- **The quit prompt with `f15` set** (`tquit2`, cycle 3): 2.936 had
+  quit to DOS by the first screenshot, 3 s in; agi16 waits for the
+  answer. Without `f15` (`quit`) 2.936 waits too.
+- **`\%x` in a message** (`tmsg`, message 1): 2.936 shows `7373`, and
+  the text runs past the window's right border; agi16 shows `%x`. The
+  part past the border stays on the screen after the window closes.
+- **`v6` set from the logic** (`horizon`): ego did not move in 2.936
+  (above, Limits).
+- **`tmsg` after cycle 6**: 2.936 showed "The disk is full. Press ENTER
+  to continue." where message 7 (19 lines) was expected, and the
+  screenshots after it fell out of step with the windows, so nothing
+  from there on was compared.
