@@ -256,7 +256,8 @@ def main():
     os.makedirs(out)
     tmp = tempfile.mkdtemp(prefix="oracle-shots.")
     try:
-        log = open(os.path.join(tmp, "log"), "w+")
+        # the emulator's output may hold any bytes (a DOS program's)
+        log = open(os.path.join(tmp, "log"), "w+", errors="replace")
         if kind == "scummvm":
             argv = scummvm_argv(tmp, game)
         else:
