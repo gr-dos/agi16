@@ -219,11 +219,13 @@ ARCHITECTURE.md, "Test design".
       (ScummVM, or 2.936 under DOSBox-X), and compares every still screen
       by game area and by whole screen. ScummVM (emulating 2.917) matched
       every scenario except one thing: it draws the screen 8 lines lower
-      than agi16 (ORACLES.md, "Results"). Nothing is approved yet. Still
-      to do: the 2.936 run, which also decides the game area's line;
-      approval of the expected outputs by a person; and what screenshots
-      cannot show (ORACLES.md, "Limits"): note timing and the sound flag,
-      `or`/`else`, the horizon, and object fields that are not drawn.*
+      than agi16 (ORACLES.md, "Results"). Approved: the priority screens
+      of qpri0-qpri2, from ScummVM, stored as drawn with `top: 16` in
+      their sidecars (PR #31). Still to do: the 2.936 run, which also
+      decides the game area's line (#26); approval of the other expected
+      outputs by a person; and what screenshots cannot show (ORACLES.md,
+      "Limits"): note timing and the sound flag, `or`/`else`, the
+      horizon, and object fields that are not drawn.*
 - [ ] Measure and record size and memory. Run on hardware and record the
       results.
 - [ ] Set `VERSION` to 0.01, which releases it.

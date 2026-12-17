@@ -227,8 +227,30 @@ not observed is still to be observed by another means, or by hand.
 
 ## Results
 
-No oracle is approved yet. Approving one needs a person's review
-(tests/expect/qpri/README.md), and the 2.936 runs are still to be made.
+### Approved
+
+Approving an oracle needs a person's review. Only the `qpri` priority
+screens have an approval format so far (tests/expect/qpri/README.md):
+the capture is stored under its picture's hash as the oracle drew it,
+and its sidecar records the review and `top`, the line the capture's
+game area starts on.
+
+| Picture | Oracle | Reviewed | `top` |
+|---|---|---|---|
+| `qpri0` (room:0) | ScummVM 2026.1.0, emulating 2.917 | 2026-12-16 | 16 |
+| `qpri1` (ego:0, world:0) | ScummVM 2026.1.0, emulating 2.917 | 2026-12-16 | 16 |
+| `qpri2` (world:1) | ScummVM 2026.1.0, emulating 2.917 | 2026-12-16 | 16 |
+
+Each was checked against the priority drawing its picture's commands
+call for, and matches agi16's capture of the same game. These are
+ScummVM observations, not 2.936 ones. qpri0's picture draws no priority,
+so it shows only the default fill and where the game area sits. No test
+reads these oracles yet; one that does takes the oracle's game area
+from `scripts/qpri-manifest --top NAME pri.cap`.
+
+Nothing else is approved: the `room`, `ego`, `world` and window
+screens have no approval format yet, and the 2.936 runs are still to be
+made.
 
 ### ScummVM, 2026-12-11
 
