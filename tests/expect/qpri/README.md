@@ -43,8 +43,11 @@ header. It does not depend on the order in which the pictures are found.
 An approved oracle for a picture is named after its hash, as
 `SHA256.KIND`, for example `SHA256.pri.cap` for a capture of its
 priority screen. `KIND` is everything after the hash, so that capture's
-kind is `pri.cap`. Beside it, a sidecar `SHA256.KIND.oracle` records the
-review, one `key: value` per line:
+kind is `pri.cap`. A picture may have a priority-screen capture from
+more than one interpreter, each its own kind: `pri.cap` is ScummVM's
+(the first approved) and `sierra.pri.cap` is 2.936's. Beside each, a
+sidecar `SHA256.KIND.oracle` records the review, one `key: value` per
+line:
 
     reviewer: the person who reviewed the capture
     date: YYYY-MM-DD, the day of the review
