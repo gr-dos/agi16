@@ -86,9 +86,11 @@ test: agi16.exe build/state.exe
 	@size=$$(wc -c < agi16.exe); echo "agi16.exe: $$size bytes (limit $(EXE_MAX))"; \
 	  [ $$size -le $(EXE_MAX) ] || { echo "agi16.exe is larger than $(EXE_MAX) bytes" >&2; exit 1; }
 	sh tests/run.sh $(CURDIR)/agi16.exe $(CURDIR)/build/state.exe
-	@# agi16 against the approved oracle screenshots (tests/expect/screens)
+	@# agi16 against the approved oracle screenshots (tests/expect/screens):
+	@# every scenario screenshot must have an approved 2.936 one
 	d=$$(mktemp -d "$${TMPDIR:-/tmp}/agi16-approved.XXXXXX") \
-	  && python3 -I scripts/oracle-compare agi16.exe "$$d/out" approved \
+	  && python3 -I scripts/oracle-compare --require-approved agi16.exe \
+	    "$$d/out" approved \
 	  && rm -rf "$$d"
 
 # The fixture baseline (tests/fixtures/README.md): the checksums match and

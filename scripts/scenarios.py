@@ -76,7 +76,13 @@ SCENARIOS = {
               3),   # ego's cel on arrival depends on the cycle Right
                     # was pressed: variants 1 and 2 press it later
 }
+# agi16's own capture of each screenshot whose references are only maps
+# (tests/expect/pics): what an approved screenshot is compared with
+# (agi16_refs), while the map stays a check of the approval itself
+AGI16_CAPS = {}
 for _p in ("lines", "fill", "pens", "ctrl"):
+    AGI16_CAPS["p" + _p] = {"pic": ["cap:1"]}
+    AGI16_CAPS["pr" + _p] = {"pri": ["cap:1"]}
     SCENARIOS["p" + _p] = ("p" + _p, 2, ["1 capture"],
                            ["2500 shot pic"],
                            {"pic": ["mapvis:pics/p%s.map" % _p]})
@@ -111,6 +117,18 @@ def build_games(work):
                         os.path.join(HERE, "make-fixtures"), work),
                        capture_output=True, text=True)
     return (r.stdout + r.stderr).strip() if r.returncode else None
+
+
+def agi16_refs(name, shot):
+    """agi16's captures ("cap:CYCLE") of a screenshot: its cap
+    references, or AGI16_CAPS's."""
+    caps = [r for r in SCENARIOS[name][4][shot] if r.startswith("cap:")]
+    return caps or AGI16_CAPS[name][shot]
+
+
+def map_refs(name, shot):
+    """A screenshot's hand-authored map references."""
+    return [r for r in SCENARIOS[name][4][shot] if r.startswith("map")]
 
 
 def oracle_script(name):

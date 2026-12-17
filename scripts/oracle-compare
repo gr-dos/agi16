@@ -2,8 +2,8 @@
 """Run the milestone 1 oracle scenarios under agi16 and an oracle
 interpreter, and compare their still screens.
 
-usage: scripts/oracle-compare [--only NAMES] [--approved DIR] AGI16 OUTDIR \\
-           approved [KIND]
+usage: scripts/oracle-compare [--only NAMES] [--approved DIR]
+           [--require-approved] AGI16 OUTDIR approved [KIND]
        scripts/oracle-compare [--only NAMES] [--top N] AGI16 OUTDIR scummvm
        scripts/oracle-compare [--only NAMES] [--top N] AGI16 OUTDIR \\
            sierra DIR CMD
@@ -64,13 +64,21 @@ The report ends with the count of each. --only runs the named scenarios
 (comma-separated).
 
 approved compares agi16 with the approved screenshots of
-tests/expect/screens/ (README.md there) instead of a running oracle:
-each screenshot's KIND (sierra.cap, or scummvm.cap) approved for its
-key (in DIR, if --approved is given), its game area from its sidecar's
-top line. It needs no X display,
-so `make test` runs it. Only the scenarios with an approved screenshot
-are run; a screenshot with none is NOT APPROVED, which is no failure.
-Here a DIFFER is a failure too: agi16 no longer draws what was approved.
+tests/expect/screens/ (README.md there) instead of a running oracle.
+It needs no X display, so `make test` runs it.
+
+- Each screenshot's approved KIND (sierra.cap, or scummvm.cap; in DIR
+  with --approved) is compared with agi16's own captures of it, the
+  game area from the sidecar's top line. A screenshot with a map must
+  also match the map: a check of the approval, not another way to
+  match.
+- The approvals are checked first, with the manifest. A bad approval
+  or sidecar, a stale manifest, or an approval that belongs to no
+  screenshot now is an ERROR.
+- A screenshot with no approval is NOT APPROVED, which is no failure.
+  With --require-approved it is an ERROR: every screenshot of the
+  scenarios run must have one.
+- A DIFFER is a failure too: agi16 no longer draws what was approved.
 
 The report is evidence for a person to review, not an approval
 (tests/expect/qpri/README.md, docs/ORACLES.md). It is written even if
@@ -89,6 +97,7 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scenarios  # noqa: E402
 from scenarios import SCENARIOS, build_games, shifted, variants  # noqa: E402
 import screens  # noqa: E402
 
@@ -102,11 +111,20 @@ def fail(msg, status=1):
     sys.exit(status)
 
 
+# --require-approved: a screenshot with no approval is an ERROR
+REQUIRE = False
+
+
 def parse_args(args):
     only, top = None, AGI16_TOP
-    global APPROVED
+    global APPROVED, REQUIRE
     top_given = False
-    while args and args[0] in ("--only", "--top", "--approved"):
+    while args and args[0] in ("--only", "--top", "--approved",
+                               "--require-approved"):
+        if args[0] == "--require-approved":
+            REQUIRE = True
+            args = args[1:]
+            continue
         if len(args) < 2:
             fail("%s needs a value" % args[0], 2)
         if args[0] == "--approved":
@@ -133,6 +151,8 @@ def parse_args(args):
             fail("--top is not for approved: each screenshot's sidecar "
                  "gives its line", 2)
         oracle = ("approved", kind)
+    elif REQUIRE:
+        fail("--require-approved is only for approved", 2)
     elif len(args) == 3 and args[2] == "scummvm":
         oracle = ("scummvm",)
     elif len(args) == 3 and args[2] == "agi16":
@@ -356,52 +376,89 @@ def compare(work, sdir, n, name, shot, refs, top, given=None):
     return ("MATCH" if match else "DIFFER"), out
 
 
-# where the approved screenshots are (--approved)
+# where the approved screenshots are (--approved), and their manifest
 APPROVED = screens.SCREENS
+MANIFEST = screens.MANIFEST
 
 
-def approved_shots(work, names, kind, directory=None):
-    """{(scenario, shot): (path, top)} of the approved kind of each
-    screenshot of names, by its key with the games in work."""
-    out = {}
+def approved_index(work, names, kind, directory=None):
+    """({(scenario, shot): (key, (path, top) or None)}, [problem, ...]):
+    each screenshot of names by its key with the games in work, and its
+    valid approval of kind. The problems are the approval directory's
+    (screens.index: a bad file or sidecar, a kind's interpreter), and
+    the manifest against the keys now, with approvals that belong to no
+    screenshot now (screens.check)."""
     directory = directory or APPROVED
+    found, errs = screens.index(directory)
+    try:
+        computed = screens.entries_of(work)
+        errs += screens.check(computed, screens.read_manifest(MANIFEST),
+                              found)
+    except (OSError, screens.ScreensError) as e:
+        errs.append(str(e))
+    shots = {}
     for name in names:
         game, script = SCENARIOS[name][0], SCENARIOS[name][3]
         for shot in SCENARIOS[name][4]:
-            hit = screens.lookup(directory,
-                                 screens.key(os.path.join(work, game),
-                                             script, shot), kind)
-            if hit:
-                out[(name, shot)] = hit
-    return out
+            k = screens.key(os.path.join(work, game), script, shot)
+            shots[(name, shot)] = (k, found.get(k, {}).get(kind))
+    return shots, errs
 
 
-def run_approved(work, exe, names, kind, report, counts):
+def judge_approved(work, sdir, n, name, shot, path, top):
+    """(MATCH, DIFFER or ERROR, the report lines) for one approved
+    screenshot: agi16's own capture of it must match the approval, and
+    the approval each of its maps (a check of the approval, not another
+    way to match)."""
+    result, lines = compare(work, sdir, n, name, shot,
+                            scenarios.agi16_refs(name, shot), top,
+                            given=path)
+    for m in scenarios.map_refs(name, shot):
+        mresult, mlines = compare(work, sdir, n, name, shot, [m], top,
+                                  given=path)
+        lines += ["    the approval against its map: %s"
+                  % mlines[0].split(": ", 1)[1]] + mlines[1:]
+        if "ERROR" in (result, mresult):
+            result = "ERROR"
+        elif mresult == "DIFFER":
+            result = "DIFFER"
+    return result, lines
+
+
+def run_approved(work, exe, names, kind, require, report, counts):
     """approved: agi16 against the approved screenshots; the status."""
-    found = approved_shots(work, names, kind)
-    run = [n for n in names if any((n, s) in found for s in SCENARIOS[n][4])]
-    status = 0
+    shots, errs = approved_index(work, names, kind)
+    report += ["ERROR approvals: " + e for e in errs]
+    status = 1 if errs else 0
+    run = [n for n in names
+           if any(shots[(n, s)][1] for s in SCENARIOS[n][4])]
     if run:
         errors = run_agi16(work, exe, run)
         report += ["ERROR " + e for e in errors]
-        status = 1 if errors else 0
+        status = status or (1 if errors else 0)
     for name in names:
-        game, shots = SCENARIOS[name][0], SCENARIOS[name][4]
-        report.append("%s (%s):" % (name, game))
-        for shot, refs in shots.items():
-            if (name, shot) not in found:
-                counts["NOT APPROVED"] += 1
-                report.append("  %s: NOT APPROVED (no %s)" % (shot, kind))
-                continue
-            path, top = found[(name, shot)]
-            result, lines = compare(work, os.path.join(os.path.dirname(work),
-                                                       name),
-                                    run.index(name), name, shot, refs, top,
-                                    given=path)
-            counts[result] += 1
-            lines[0] += " [approved %s, top %d]" % (os.path.basename(path),
-                                                    top)
-            report += lines
+        report.append("%s (%s):" % (name, SCENARIOS[name][0]))
+        for shot in SCENARIOS[name][4]:
+            k, hit = shots[(name, shot)]
+            bad = [e for e in errs if k in e]
+            if bad:
+                counts["ERROR"] += 1
+                report.append("  %s: ERROR its approval: %s" % (shot, bad[0]))
+            elif hit is None:
+                label = "ERROR" if require else "NOT APPROVED"
+                counts[label] += 1
+                report.append("  %s: %s (no %s%s)" % (
+                    shot, label, kind, ", and --require-approved"
+                    if require else ""))
+            else:
+                path, top = hit
+                result, lines = judge_approved(
+                    work, os.path.join(os.path.dirname(work), name),
+                    run.index(name), name, shot, path, top)
+                counts[result] += 1
+                lines[0] += " [approved %s, top %d]" % (
+                    os.path.basename(path), top)
+                report += lines
     return status
 
 
@@ -459,8 +516,8 @@ def main():
         if problem:
             raise RunFailed("make-fixtures: %s" % problem)
         if oracle[0] == "approved":
-            status = run_approved(work, exe, names, oracle[1], report,
-                                  counts)
+            status = run_approved(work, exe, names, oracle[1], REQUIRE,
+                                  report, counts)
         else:
             status = run_live(out, work, exe, names, oracle, cmd, top,
                               report, counts)

@@ -56,10 +56,15 @@ To approve a screenshot from a run (`OUTDIR/SCENARIO/SHOT.cap`, which
    `scripts/cap-diff --png review.png --scale 3 SHOT.cap`. Check it
    against what docs/ORACLES.md, "Scenarios", says the screenshot
    shows; that is what you approve, not that it matches agi16.
-2. Find its key: `scripts/screens-manifest --key SCENARIO SHOT`, and
-   check that the run's `RUN.txt` records the same game files.
-3. Copy it to `tests/expect/screens/KEY.KIND`, and write
-   `KEY.KIND.oracle`, with your name, the date, the interpreter's
+2. Copy it in:
+   `scripts/screens-manifest --approve OUTDIR/SCENARIO SCENARIO SHOT KIND`.
+   This works out the key from the run's own record, `RUN.txt` (its
+   `file:` and `action:` lines up to the screenshot), and copies the
+   capture to `tests/expect/screens/KEY.KIND` only if that is the
+   screenshot's key now. A run whose game, keys or times before the
+   screenshot were not the scenario's now, or that stopped, is refused:
+   take the screenshot again.
+3. Write `KEY.KIND.oracle`, with your name, the date, the interpreter's
    version (from `RUN.txt`), its `top`, and in a `note` what you
    checked.
 4. `make check`, then `make test`, which compares agi16 with it.
@@ -69,11 +74,21 @@ approved screenshot's path, and `--top SCENARIO SHOT KIND` its `top`.
 
 ## In `make test`
 
-`oracle-compare ... approved` builds the games, works out each
-screenshot's key, and runs agi16 on the scenarios with an approved
-screenshot of the kind (`sierra.cap` unless another is given). It
-compares them as it would the oracle's screenshots: with each
-scenario's references and variants, the game area from the sidecar's
-`top`. A screenshot with no approval is NOT APPROVED, which is no
-failure; a DIFFER is, as is an ERROR: agi16 no longer draws what was
+`make test` runs
+`oracle-compare --require-approved agi16.exe OUTDIR approved`. It
+builds the games, works out each screenshot's key, and:
+
+- checks the approvals and the manifest first, as `make check` does.
+  A bad approval or sidecar, a stale manifest, or an approval that
+  belongs to no screenshot now is an ERROR;
+- runs agi16, and compares each approved screenshot (`sierra.cap`
+  unless another kind is given) with agi16's own captures of it, with
+  their variants, the game area from the sidecar's `top`. A map
+  screenshot's approval must also match its hand-authored map; the map
+  never stands in for agi16's capture;
+- with `--require-approved`, which `make test` gives, every
+  screenshot must have an approval: one with none is an ERROR. Without
+  it, that is NOT APPROVED, which is no failure.
+
+A DIFFER fails, as does an ERROR: agi16 no longer draws what was
 approved.

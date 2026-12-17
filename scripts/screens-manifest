@@ -6,6 +6,7 @@ usage: scripts/screens-manifest [OPTIONS]
        scripts/screens-manifest [OPTIONS] --key SCENARIO SHOT
        scripts/screens-manifest [OPTIONS] --expect SCENARIO SHOT KIND
        scripts/screens-manifest [OPTIONS] --top SCENARIO SHOT KIND
+       scripts/screens-manifest [OPTIONS] --approve RUNDIR SCENARIO SHOT KIND
 
 With no action, builds every scenario's game (as scripts/oracle-compare
 does), works out each screenshot's key (scripts/screens.py) and checks
@@ -24,6 +25,12 @@ review again (tests/expect/screens/README.md).
 approved KIND screenshot, and --top the screen line its game area
 starts on (its sidecar's top); both exit 1 if there is none.
 
+--approve copies a run's capture, RUNDIR/SHOT.cap (RUNDIR is
+oracle-compare's OUTDIR/SCENARIO), to KEY.KIND, but only if the key
+worked out from the run's own record, RUNDIR/RUN.txt (its file: and
+action: lines up to the screenshot), is the screenshot's key now. The
+reviewer then writes the sidecar.
+
 Options, for tests/host/screens.sh: --games DIR (games already built,
 instead of building them), --manifest FILE, --approved DIR
 (tests/expect/screens).
@@ -32,6 +39,7 @@ This is a host-side test tool. It is not part of agi16.exe.
 """
 
 import os
+import shutil
 import sys
 
 sys.dont_write_bytecode = True
@@ -39,12 +47,40 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qpri  # noqa: E402
 import screens  # noqa: E402
 
-ACTIONS = {"--write": 0, "--key": 2, "--expect": 3, "--top": 3}
+ACTIONS = {"--write": 0, "--key": 2, "--expect": 3, "--top": 3,
+           "--approve": 4}
 
 
 def fail(msg, status=1):
     sys.stderr.write("screens-manifest: %s\n" % msg)
     sys.exit(status)
+
+
+def approve(directory, listed, rundir, name, shot, kind):
+    """Copy rundir/SHOT.cap to directory/KEY.KIND, once the key its run
+    recorded (rundir/RUN.txt) is the key of the screenshot now."""
+    if kind not in screens.KINDS:
+        fail("kind %s is not one of %s" % (kind,
+                                           ", ".join(sorted(screens.KINDS))))
+    k = {(s, n): k for s, n, k in listed}.get((name, shot))
+    if k is None:
+        fail("%s %s is not in the manifest" % (name, shot))
+    try:
+        was = screens.key_from_run(os.path.join(rundir, "RUN.txt"), shot)
+    except screens.ScreensError as e:
+        fail(str(e))
+    if was != k:
+        fail("%s %s: the run's key is %s, not %s: its game, keys or times "
+             "were not the scenario's now; take the screenshot again"
+             % (name, shot, was, k))
+    src = os.path.join(rundir, shot + ".cap")
+    dst = os.path.join(directory, "%s.%s" % (k, kind))
+    if not os.path.isfile(src):
+        fail("%s: no capture (scripts/oracle-compare writes it)" % src)
+    if os.path.exists(dst):
+        fail("%s: already approved" % dst)
+    shutil.copyfile(src, dst)
+    print("%s\nnow write %s.oracle (README.md)" % (dst, dst))
 
 
 def main():
@@ -95,6 +131,9 @@ def main():
             sys.stderr.write("screens-manifest: %s: %s\n" % (manifest, e))
         fail("see tests/expect/screens/README.md")
     if action == "check":
+        return
+    if action == "approve":
+        approve(approved, listed, *operands)
         return
     name, shot = operands[:2]
     k = {(s, n): k for s, n, k in listed}.get((name, shot))

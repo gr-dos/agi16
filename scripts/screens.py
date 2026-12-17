@@ -48,24 +48,61 @@ def sha256_file(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
-def key(game_dir, script, shot):
-    """The key of the screenshot shot of an oracle script (lines) run on
-    the game in game_dir."""
-    lines = [KEY_VERSION]
-    for f in sorted(os.listdir(game_dir)):
-        path = os.path.join(game_dir, f)
-        if os.path.isfile(path):
-            lines.append("file: %s %s" % (sha256_file(path), f))
-    for line in script:
-        words = line.split("#")[0].split()
-        if not words:
-            continue
+def key_of(files, actions, shot):
+    """The key of the screenshot shot from the game's files, [(SHA256,
+    NAME)], and the oracle's actions, ["MS KIND ARG"], in order."""
+    lines = [KEY_VERSION] + ["file: %s %s" % f for f in sorted(
+        files, key=lambda f: f[1])]
+    for words in (a.split() for a in actions):
         lines.append("action: " + " ".join(words))
         if words[1:] == ["shot", shot]:
             break
     else:
         raise ScreensError("no screenshot %s in the script" % shot)
     return hashlib.sha256(("\n".join(lines) + "\n").encode()).hexdigest()
+
+
+def key(game_dir, script, shot):
+    """The key of the screenshot shot of an oracle script (lines) run on
+    the game in game_dir."""
+    files = [(sha256_file(os.path.join(game_dir, f)), f)
+             for f in os.listdir(game_dir)
+             if os.path.isfile(os.path.join(game_dir, f))]
+    actions = [line.split("#")[0] for line in script
+               if line.split("#")[0].split()]
+    return key_of(files, actions, shot)
+
+
+FILE_LINE = re.compile(r"file: ([0-9a-f]{64}) (\S+)$")
+
+
+def key_from_run(run_txt, shot):
+    """The key of the screenshot shot as a run recorded it: from the
+    file: and action: lines of its RUN.txt, what the oracle was given.
+    A run that stopped (an error: line), or a record with no game files,
+    is refused."""
+    try:
+        lines = open(run_txt).read().splitlines()
+    except (OSError, UnicodeDecodeError) as e:
+        raise ScreensError("%s: %s" % (run_txt, getattr(e, "strerror", e)))
+    files, actions = [], []
+    for line in lines:
+        if line.startswith("error:"):
+            raise ScreensError("%s: the run stopped (%s)" % (run_txt, line))
+        if line.startswith("file: "):
+            m = FILE_LINE.match(line)
+            if not m:
+                raise ScreensError("%s: not a file line: %r" % (run_txt,
+                                                                 line))
+            files.append(m.groups())
+        elif line.startswith("action: "):
+            actions.append(line[len("action: "):])
+    if not files:
+        raise ScreensError("%s: records no game file" % run_txt)
+    try:
+        return key_of(files, actions, shot)
+    except ScreensError as e:
+        raise ScreensError("%s: %s" % (run_txt, e))
 
 
 def entries_of(games, names=None):
@@ -170,10 +207,23 @@ def check(computed, listed, approved):
     return errs
 
 
+def index(directory=SCREENS):
+    """({key: {KIND: (path, top)}}, [problem, ...]) of the valid
+    approvals in directory, checked as approvals() does: an approval
+    with a problem is left out, and the problem reported."""
+    approved, errs = approvals(directory)
+    out = {}
+    for k, kinds in approved.items():
+        for kind in kinds:
+            if kind not in KINDS or any(("%s.%s" % (k, kind)) in e
+                                        for e in errs):
+                continue
+            path = os.path.join(directory, "%s.%s" % (k, kind))
+            out.setdefault(k, {})[kind] = (
+                path, qpri.read_oracle(path + ".oracle")["top"])
+    return out, errs
+
+
 def lookup(directory, k, kind):
-    """(path, top) of the approved kind for key k, or None."""
-    approved, _ = qpri.approved_files(directory)
-    if kind not in approved.get(k, []):
-        return None
-    path = os.path.join(directory, "%s.%s" % (k, kind))
-    return path, qpri.read_oracle(path + ".oracle")["top"]
+    """(path, top) of the valid approved kind for key k, or None."""
+    return index(directory)[0].get(k, {}).get(kind)

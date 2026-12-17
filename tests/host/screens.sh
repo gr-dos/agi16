@@ -237,12 +237,12 @@ hk = screens.key("real/hello", scenarios.oracle_script("hello"), "window")
 os.mkdir("one")
 open("one/%s.sierra.cap" % hk, "wb").write(b"capture")
 open("one/%s.sierra.cap.oracle" % hk, "w").write(SIDE % ("sierra-2.936", 0))
-found = oc.approved_shots("real", list(scenarios.SCENARIOS), "sierra.cap",
-                          "one")
-ok("approved_shots finds hello's window, and only it",
-   list(found) == [("hello", "window")]
-   and found[("hello", "window")] == ("one/%s.sierra.cap" % hk, 0),
-   str(found))
+found, errs = oc.approved_index("real", list(scenarios.SCENARIOS),
+                                 "sierra.cap", "one")
+ok("approved_index finds hello's window, and only it",
+   [s for s, (k, hit) in found.items() if hit] == [("hello", "window")]
+   and found[("hello", "window")] == (hk, ("one/%s.sierra.cap" % hk, 0))
+   and not errs, str(found) + str(errs))
 os.mkdir("bin")
 open("bin/dosbox-x", "w").write("#!/bin/sh\nexit 3\n")
 os.chmod("bin/dosbox-x", 0o755)
@@ -255,6 +255,130 @@ ok("approved: a failed agi16 run is an error, status 1",
    rc == 1 and "DOSBox-X exited with status 3" in out
    and "window: ERROR" in out and "room (room):\n  window: NOT APPROVED"
    in out, out)
+
+# --require-approved: a screenshot with no approval is an ERROR
+rc, out = run("oracle-compare", "--require-approved", "--approved", "none",
+              "agi16.exe", "oc-req-all", "approved")
+ok("--require-approved, none approved: status 1",
+   rc == 1 and out.rstrip().endswith("0 MATCH, 0 DIFFER, 24 ERROR, 0 NOT "
+                                     "APPROVED"), out)
+rc, out = run("oracle-compare", "--only", "hello,room", "--require-approved",
+              "--approved", "one", "agi16.exe", "oc-req-one", "approved",
+              env=dict(os.environ, DISPLAY="",
+                       PATH=os.path.join(work, "bin") + ":"
+                       + os.environ["PATH"]))
+ok("--require-approved, one missing: that one is an ERROR",
+   rc == 1 and "room (room):\n  window: ERROR (no sierra.cap, and "
+   "--require-approved)" in out, out)
+rc, out = run("oracle-compare", "--require-approved", "agi16.exe", "oc-x",
+              "agi16")
+ok("--require-approved is only for approved",
+   rc == 2 and "only for approved" in out, out)
+
+
+# the approvals are checked when they are used, not only by make check
+def bad_dir(name, files, text):
+    d = "bad-" + name.replace(" ", "-")
+    os.mkdir(d)
+    for f, data in files.items():
+        open(os.path.join(d, f), "w").write(data)
+    rc, out = run("oracle-compare", "--only", "hello", "--approved", d,
+                  "agi16.exe", "oc-" + d, "approved")
+    ok("approved mode: " + name + " is an ERROR",
+       rc == 1 and "ERROR approvals: " in out and text in out
+       and "DOSBox-X" not in out, out)
+
+
+bad_dir("no sidecar", {hk + ".sierra.cap": "capture"},
+        "no %s.sierra.cap.oracle sidecar" % hk)
+bad_dir("a wrong interpreter", {
+    hk + ".sierra.cap": "capture",
+    hk + ".sierra.cap.oracle": SIDE % ("scummvm", 0)},
+    "but a sierra.cap is sierra-2.936's")
+bad_dir("an approval of no screenshot", {
+    "0" * 64 + ".sierra.cap": "capture",
+    "0" * 64 + ".sierra.cap.oracle": SIDE % ("sierra-2.936", 0)},
+    "no screenshot has key " + "0" * 64)
+
+# a map scenario: agi16's own capture is compared with the approval, and
+# the approval with the map; neither stands in for the other
+import capfile  # noqa: E402
+pk = screens.key("real/plines", scenarios.oracle_script("plines"), "pic")
+approval = os.path.join(top, "tests", "expect", "screens",
+                        pk + ".sierra.cap")
+mine = os.path.join("real", oc.cap_name(0, 0, 1))
+
+
+def judge(name):
+    return oc.judge_approved("real", "j-" + name, 0, "plines", "pic",
+                             approval, 0)
+
+
+shutil.copy(approval, mine)
+result, lines = judge("same")
+ok("map scenario: agi16's capture the same", result == "MATCH"
+   and "cap:1" in lines[0] and "against its map: MATCH" in lines[1],
+   "\n".join(lines))
+px = capfile.read_cap(approval)
+px[50][100] = (px[50][100] + 1) % 16
+px[50][101] = px[50][100]
+open(mine, "wb").write(capfile.cap_bytes(px))
+result, lines = judge("pixel")
+ok("map scenario: a pixel of agi16's changed is a DIFFER",
+   result == "DIFFER" and "against its map: MATCH" in "\n".join(lines),
+   "\n".join(lines))
+os.remove(mine)
+result, lines = judge("missing")
+ok("map scenario: no agi16 capture is an ERROR",
+   result == "ERROR" and "agi16 did not capture it" in "\n".join(lines),
+   "\n".join(lines))
+open("bad-approval.cap", "wb").write(capfile.cap_bytes(px))
+open(mine, "wb").write(capfile.cap_bytes(px))
+result, lines = oc.judge_approved("real", "j-map", 0, "plines", "pic",
+                                  "bad-approval.cap", 0)
+ok("map scenario: an approval unlike its map is a DIFFER, though agi16 "
+   "matches it", result == "DIFFER" and "MATCH cap:1" in lines[0]
+   and "against its map: DIFFER" in "\n".join(lines), "\n".join(lines))
+
+# --approve: the run's own record must give the screenshot's key now
+uk = screens.key("real/ego", scenarios.oracle_script("ego"), "up")
+os.makedirs("run/ego")
+record = ["interpreter: dosbox", "game: /somewhere/ego"] + [
+    "file: %s %s" % (screens.sha256_file(os.path.join("real/ego", f)), f)
+    for f in sorted(os.listdir("real/ego"))] + [
+    "action: " + a for a in scenarios.oracle_script("ego")]
+open("run/ego/up.cap", "wb").write(b"capture")
+os.mkdir("ap")
+
+
+def approve_run(lines, name):
+    open("run/ego/RUN.txt", "w").write("\n".join(lines) + "\n")
+    return run("screens-manifest", "--approved", "ap", "--approve",
+               "run/ego", "ego", "up", "sierra.cap")
+
+
+rc, out = approve_run([l.replace("5500 key Up", "5600 key Up")
+                       for l in record], "time")
+ok("--approve refuses a run whose timing before the shot differs",
+   rc == 1 and "the run's key is" in out and not os.listdir("ap"), out)
+rc, out = approve_run([l.replace("5500 key Up", "5500 key Down")
+                       for l in record], "key")
+ok("--approve refuses a run whose keys before the shot differ",
+   rc == 1 and "the run's key is" in out and not os.listdir("ap"), out)
+rc, out = approve_run(record[:2] + record[3:], "file")
+ok("--approve refuses a run with other game files",
+   rc == 1 and "the run's key is" in out and not os.listdir("ap"), out)
+rc, out = approve_run(record + ["error: the window went away"], "error")
+ok("--approve refuses a run that stopped",
+   rc == 1 and "the run stopped" in out and not os.listdir("ap"), out)
+rc, out = approve_run([l.replace("32000 shot right", "33000 shot right")
+                       for l in record], "after")
+ok("--approve: a change after the shot does not matter",
+   rc == 0 and os.listdir("ap") == [uk + ".sierra.cap"], out)
+open("ap/%s.sierra.cap.oracle" % uk, "w").write(SIDE % ("sierra-2.936", 0))
+rc, out = approve_run(record, "again")
+ok("--approve will not overwrite", rc == 1 and "already approved" in out,
+   out)
 
 print("screens: %d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)
