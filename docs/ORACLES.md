@@ -32,6 +32,7 @@ runs their tests (`tests/host/oracle.sh`).
 | `scripts/shot-decode PNG OUT` | decodes a screenshot of the mode 0Dh screen into an agi16 capture file (ARCHITECTURE.md, "Framebuffer captures"). It accepts 320 × 200, or that scaled by whole numbers, and refuses a filtered or aspect-corrected image, a block of two colours, or a colour that is not within 8 levels of an EGA colour, naming the pixel |
 | `scripts/cap-diff A B` | compares two screens, each a capture, a screenshot, a dump's plane (`vis:DUMP`, `pri:DUMP`) or a hand-authored map's (`mapvis:MAP`, `mappri:MAP`). It reports the differing pixels in runs, either over the whole screen or over the game area alone in AGI pixels (`--game`). The oracle's game area may start on another line (`--top-a`), or its whole screen may sit lower or higher (`--shift-a`, up or down); the lines moved off the screen must be black, or that is a difference. It exits 0 for the same, 1 for a difference, 2 for an input error, and 3 when a game area is not whole AGI pixels (text over it). `--png` writes the screens, a difference image and a mask |
 | `scripts/oracle-shots` | runs a game under ScummVM, or under DOSBox-X with an interpreter directory and a DOS command, sends keys and takes screenshots at given times, and writes `RUN.txt`, the record of the run. A failed xdotool call (focusing the window, placing the pointer, sending a key) stops the run, and the error is recorded in `RUN.txt` |
+| `scripts/oracle-record --run-by NAME --commit HASH OUTDIR...` | writes the provenance record of finished runs from their outputs, for `docs/oracle-runs/`: who ran them, the full commit, the Questive revision, the SHA-256 of the agi16.exe run, of every fixture file and of every interpreter file, each scenario's actions, and the reports. It writes no path and copies no file |
 | `scripts/oracle-compare` | runs the scenarios below under agi16 (DOSBox-X, key scripts) and under an oracle (`scummvm`, `sierra DIR CMD`, or `agi16` to check the pipeline), compares every screenshot with its references, and writes `REPORT.txt`, giving each screenshot MATCH, DIFFER or ERROR. It exits 1 if anything is incomplete (an ERROR, or a run that failed), never for a DIFFER |
 
 `oracle-shots` and `oracle-compare` need an X display, `xdotool`,
@@ -204,8 +205,10 @@ the fixture's resources can load.
    (`OUTDIR/SCENARIO/*.png`) and the difference images. If
    `oracle-compare` exited 1, or the report has any ERROR, the run is
    incomplete: fix what the report names and run again. Record the
-   results below, with `RUN.txt`'s versions and hashes, and open an
-   issue for each difference that blocks milestone 1.
+   results below, keep the run's record in `docs/oracle-runs/`
+   (`scripts/oracle-record --run-by NAME --commit HASH OUTDIR... >
+   docs/oracle-runs/DATE-sierra-2.936.txt`), and open an issue for each
+   difference that blocks milestone 1.
 
 DOSBox-X runs with `machine=ega`, `cycles=max`, no aspect correction,
 no scaler and no sound. 2.936 keeps time with the timer interrupt, so
@@ -271,8 +274,10 @@ reads these oracles yet; one that does takes the oracle's game area
 from `scripts/qpri-manifest --top NAME pri.cap`.
 
 Nothing else is approved: the `room`, `ego`, `world` and window
-screens have no approval format yet, and the 2.936 runs are still to be
-made.
+screens have no approval format yet. The 2.936 comparisons have been
+made (below, "Sierra 2.936"), but no capture from them has been reviewed
+and approved: that is still to be done, by a person, as for the
+ScummVM captures above.
 
 ### ScummVM, 2026-12-11
 
@@ -358,14 +363,25 @@ sierra SQ2 SIERRA`: 24 MATCH, 0 DIFFER, 0 ERROR.
 | `prlines` ... `prctrl` (maps) | match | (as above) |
 | `qpri0` ... `qpri2` | match | match |
 
-So, apart from where the screen sits, 2.936's screens are the same as
+Of the 24 screenshots, 16 were compared with agi16's captures, and
+matched on the whole screen once moved down 8 lines (8 of them on the
+game area too; the other 8 have text over it). The other 8 are the
+hand-written pictures, compared with their hand-authored maps on the
+game area alone, since a map covers nothing else; all 8 matched. So,
+apart from where the screen sits, 2.936's screens are the same as
 agi16's everywhere these scenarios look: the Questive pictures, visual
-and priority; the hand-written pictures, against maps worked out by
-hand; ego's start, its four walks and where control lines stop it,
-with its loops; both room transitions and where ego arrives; the
-message windows' placement relative to the game area, their size,
-border and text, word wrap included; and the quit prompt. Compared as
-drawn, every screen differs by the 8 lines.
+and priority; the hand-written pictures (game area only); ego's start,
+its four walks and where control lines stop it, with its loops; both
+room transitions and where ego arrives; the message windows' placement
+relative to the game area, their size, border and text, word wrap
+included; and the quit prompt. Compared as drawn, each of the 16
+whole screens differs by the 8 lines.
+
+The record of the runs, made by `scripts/oracle-record` from their
+outputs, is `docs/oracle-runs/2026-12-16-sierra-2.936.txt`: who ran
+them, the full commit, the Questive revision, the SHA-256 of the
+agi16.exe run and of every fixture and interpreter file, each
+scenario's actions, and both reports. It holds hashes only.
 
 These are observations of a run, not approvals: no capture from it is
 approved yet. What screenshots cannot show is under "Limits".
