@@ -488,7 +488,7 @@ esac
 exit 0
 """,
     "dosbox-x": """#!/bin/sh
-case "$1" in --version) echo "DOSBox-X fake"; exit 0 ;; esac
+case "$1" in --version) echo; echo "DOSBox-X fake"; exit 0 ;; esac
 exit 3
 """,
 }
@@ -530,6 +530,14 @@ for xdo, words in (("nodisplay", "xdotool search --onlyvisible --pid"),
     ok("oracle-shots: a failed xdotool call stops the run: " + xdo,
        rc == 1 and "error: " + words in rec and words in out
        and not os.path.exists("os-%s/a.png" % xdo), out + rec)
+# a DOSBox-X run: the version is its first line with text (DOSBox-X
+# starts with a blank one); this fake exits at once, which is recorded
+rc, out = run_fake("ok", "oracle-shots", "dosbox", "game", "os-dos",
+                   "shots.txt", "GO")
+rec = record("os-dos")
+ok("oracle-shots: DOSBox-X's version, and an interpreter that exits",
+   rc == 1 and "version: DOSBox-X fake" in rec
+   and "error: the interpreter exited with status 3" in rec, out + rec)
 
 # a window search that finds nothing is waited out, then reported
 loader = importlib.machinery.SourceFileLoader(

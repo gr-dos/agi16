@@ -295,10 +295,8 @@ OUTDIR scummvm`.
 
 **One difference: where the screen sits.** ScummVM draws the game area
 from line 16, and the whole screen, its windows included, is agi16's
-moved down 8 lines. agi16 draws the game area from line 8, a choice that
-MILESTONE-1.md already marks "to be confirmed against 2.936". It is not
-known which of the two 2.936 does. The 2.936 run decides it (step 4
-above); until then, it blocks the `room`, `ego` and `world` captures.
+moved down 8 lines. agi16 draws the game area from line 8. 2.936 draws
+it from line 0 in these games (below), so neither matches it there.
 
 Apart from that line, ScummVM's screens are the same as agi16's
 everywhere these scenarios look:
@@ -312,7 +310,62 @@ everywhere these scenarios look:
   included;
 - the quit prompt.
 
-### Sierra 2.936
+### Sierra 2.936, 2026-12-16
 
-Not yet run. To be recorded here: the release (Space Quest II 2.0D/F),
-the `RUN.txt` hashes of its interpreter files, `--top`, and the report.
+The interpreter of Space Quest II 2.0D/F, the release this project uses
+for 2.936, run under DOSBox-X 2026.01.02 (SDL2) with the command
+`SIERRA`, under Xvfb. Its files, as `RUN.txt` records them (SHA-256;
+the files themselves are not kept anywhere in this project):
+
+    2d4c5389e6665570f83f024cdbe9b369d048b864183d2921ca45e7f6758021cc  AGI
+    b145061a2385d65060d944ad3a2e39a421037d11970f0dcddff4049909c04bf9  AGIDATA.OVL
+    15d34e22ec347684d687f52126d1fa841c9890e2dca0979a44280ea60d59d7d1  CGA_GRAF.OVL
+    1fdf25c213c081023605147b16e41e5859ed9d929b87bebd89af62c61b8e650f  EGA_GRAF.OVL
+    d670b9ad81492f6894481553a0b71d4ffb16c60dfb8868a47ae8ab5207fb06fa  HGC_FONT
+    fac72c92f45341dd6859d64fea923169550a1d39b66f3b36a0cdfc93d8618288  HGC_GRAF.OVL
+    3747b13b930b43a28eb9251ce06d01494ae8c52138018c0863e44b8b15814015  HGC_OBJS.OVL
+    44f738f0896e1ef69ad2329d19a9378651277c72d32dd26e3e2a28bb4fcca7f5  IBM_OBJS.OVL
+    3df3460f286212fc6d7c790bc848ea95917dab8361c330d2da315a239409e284  JR_GRAF.OVL
+    04be812d4f645888a08f12b6994fa5984c7bae32cc16760ebc8e55ce9a9fb4b2  SIERRA.COM
+    424b524c8f40cc03da64d74f4b6380f4c2302be8db649c28f913e24334717520  SIERRA.INF
+    24994e1d7f5c335c56199d5042a28838bfdeee619e161625bd217c48d14acd45  SQ21589
+    d11ac7bcfbef054f4875dc976d5b0c021394da080bebceabaad58492388ecf41  VG_GRAF.OVL
+
+agi16 and the tools were at `main` `f275441`, the fixtures at Questive
+revision `ccbdf8e`. The pipeline check (`agi16` as the oracle) gave 24
+MATCH. The interpreter started without asking anything and chose EGA
+itself.
+
+**Where the game area starts (step 4).** qpri0's priority screen, a
+single colour, was red on lines 0-167 and black on lines 168-199: 2.936
+draws the 168-line game area from **line 0**. None of these games calls
+`configure.screen`, so this is where 2.936 puts it when no game asks
+otherwise. agi16 draws it from line 8 (and ScummVM from 16). This
+settles #26: for these games, agi16's screen is 8 lines lower than
+2.936's.
+
+**Every scenario (step 5),** `oracle-compare --top 0 agi16.exe OUTDIR
+sierra SQ2 SIERRA`: 24 MATCH, 0 DIFFER, 0 ERROR.
+
+| Scenario | Game area | Whole screen, moved down 8 lines |
+|---|---|---|
+| `hello`, `room`: windows | (text) | match |
+| `ego`: window | (text) | match |
+| `ego`: start, up, left, down, right | match | match |
+| `quit`: window, prompt | (text) | match |
+| `world`: room 1, room 2, back | (text) | match |
+| `plines` ... `pctrl` (maps) | match | (maps cover the game area only) |
+| `prlines` ... `prctrl` (maps) | match | (as above) |
+| `qpri0` ... `qpri2` | match | match |
+
+So, apart from where the screen sits, 2.936's screens are the same as
+agi16's everywhere these scenarios look: the Questive pictures, visual
+and priority; the hand-written pictures, against maps worked out by
+hand; ego's start, its four walks and where control lines stop it,
+with its loops; both room transitions and where ego arrives; the
+message windows' placement relative to the game area, their size,
+border and text, word wrap included; and the quit prompt. Compared as
+drawn, every screen differs by the 8 lines.
+
+These are observations of a run, not approvals: no capture from it is
+approved yet. What screenshots cannot show is under "Limits".
