@@ -1,0 +1,466 @@
+#!/usr/bin/env python3
+"""Run the milestone 1 oracle scenarios under agi16 and an oracle
+interpreter, and compare their still screens.
+
+usage: scripts/oracle-compare [--only NAMES] [--top N] AGI16 OUTDIR scummvm
+       scripts/oracle-compare [--only NAMES] [--top N] AGI16 OUTDIR \\
+           sierra DIR CMD
+       scripts/oracle-compare [--only NAMES] AGI16 OUTDIR agi16
+
+Needs DOSBox-X, xdotool and an X display, as scripts/oracle-shots does:
+
+    xvfb-run -a -s '-screen 0 1024x768x24' scripts/oracle-compare ...
+
+AGI16 is agi16.exe. OUTDIR, which must not exist, receives the work
+(each scenario's games, agi16's captures, the oracle's screenshots and
+their decoded captures, and difference images) and REPORT.txt.
+
+scummvm runs each scenario's game under ScummVM. sierra runs it under
+the interpreter in DIR with the DOS command CMD (for 2.936, the files of
+a Sierra game that uses it; docs/ORACLES.md), under DOSBox-X: the run
+directory is temporary, and nothing of DIR is copied into OUTDIR.
+agi16 runs agi16 itself as the oracle, interactively under DOSBox-X
+like the others: it is no oracle, but a check of this pipeline (the
+timed keys, the window grabs, the decoding and the comparison), whose
+every screenshot must match.
+
+Each scenario (SCENARIOS below; docs/ORACLES.md lists them) is a game,
+a timed script of keys and screenshots for the oracle, and for each
+screenshot the references it is compared with: agi16's captures of the
+same moment, taken by a key script at chosen cycles, or a hand-authored
+expected map (tests/expect/pics/). Where the oracle's screen can be any
+of several (ego blocked, its cel still cycling), several captures are
+given and a match with any of them is a match.
+
+Each screenshot is compared with every reference, with
+scripts/cap-diff:
+
+- game area: the game area alone, in AGI pixels, the oracle's starting
+  at line N (--top, from 0 to 32, default 8). If text is drawn over
+  it, it is not whole AGI pixels and only the whole screen is compared;
+- whole screen (agi16's captures only): the oracle's moved up N - 8
+  lines (down, if N is below 8), since text windows are placed with
+  the game area; the lines moved off the screen must be black;
+- whole screen as drawn, when N is not 8: the screens as they are,
+  reported for the record only, since the line is itself an
+  observation (docs/ORACLES.md).
+
+A reference matches when every comparison of the first two that applies
+matches. The screenshot's result is one of:
+
+    MATCH    a reference matches (the first that does is named)
+    DIFFER   none does: the closest (the fewest comparisons that differ,
+             then the fewest pixels) is named, with the cap-diff
+             summaries and images in OUTDIR/SCENARIO/
+    ERROR    the comparison is incomplete: no screenshot, one that
+             cannot be decoded, a reference that is missing or cannot
+             be read, or a cap-diff failure; with the diagnostics
+
+The report ends with the count of each. --only runs the named scenarios
+(comma-separated).
+
+The report is evidence for a person to review, not an approval
+(tests/expect/qpri/README.md, docs/ORACLES.md). It is written even if
+a run fails. Exits 0 if every comparison was made, whatever it found (a
+DIFFER is an observation, not a failure); 1 if anything is incomplete:
+an ERROR, an agi16 run that failed or reported a problem, DOSBox-X or
+the oracle exiting with an error; 2 on bad arguments.
+
+This is a host-side test tool. It is not part of agi16.exe.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOP = os.path.dirname(HERE)
+
+# NAME: (game, agi16 cycles, agi16 key script lines, oracle script
+# lines, {shot: [references]}[, variants]). A reference is "cap:CYCLE" (agi16's
+# capture at that cycle, taken by the key script built here), or
+# "mapvis:MAP" / "mappri:MAP" (tests/expect/MAP). Times are in ms after
+# the oracle's window appears; agi16 runs v10 = 2 as 10 cycles a second,
+# and so does an interpreter that keeps time, so each shot is taken well
+# after the screen it wants has become still. With variants V, agi16
+# runs the key script V times, the lines from cycle 3 on 0 to V - 1
+# cycles later, and "cap:C" names each run's capture.
+
+SCENARIOS = {
+    "hello": ("hello", 3,
+              ["2 capture", "2 reply enter"],
+              ["3000 shot window"],
+              {"window": ["cap:2"]}),
+    # room's logic quits (quit(1)) when its window closes
+    "room": ("room", 3,
+             ["2 capture", "2 reply enter"],
+             ["3000 shot window"],
+             {"window": ["cap:2"]}),
+    # ego's cel cycles while it stands, and while it is blocked
+    "ego": ("ego", 323,
+            ["2 capture", "2 reply enter", "4 capture", "5 capture",
+             "6 capture",
+             "10 key up", "60 capture", "61 capture",
+             "62 capture", "70 key left", "100 capture",
+             "101 capture", "102 capture", "110 key down",
+             "200 capture", "201 capture", "202 capture",
+             "210 key right", "320 capture", "321 capture",
+             "322 capture"],
+            ["3000 shot window", "3500 key Return", "5000 shot start",
+             "5500 key Up", "10500 shot up", "11000 key Left",
+             "13500 shot left", "14000 key Down", "22000 shot down",
+             "22500 key Right", "32000 shot right"],
+            {"window": ["cap:2"], "start": ["cap:4", "cap:5", "cap:6"],
+             "up": ["cap:60", "cap:61", "cap:62"],
+             "left": ["cap:100", "cap:101", "cap:102"],
+             "down": ["cap:200", "cap:201", "cap:202"],
+             "right": ["cap:320", "cap:321", "cap:322"]}),
+    # Alt-Z is set.key's controller 1 in Questive's logic 0: quit(0),
+    # whose prompt Esc answers
+    "quit": ("ego", 5,
+             ["2 capture", "2 reply enter", "4 key 0 44", "4 capture",
+              "4 reply esc"],
+             ["3000 shot window", "3500 key Return", "4500 key alt+z",
+              "6000 shot prompt"],
+             {"window": ["cap:2"], "prompt": ["cap:4"]},
+             3),    # ego's cel under the prompt: as for world
+    "world": ("world", 87,
+              ["2 capture", "2 reply enter", "4 key right",
+               "79 capture", "79 reply enter", "81 key left",
+               "85 capture", "85 reply enter"],
+              ["3000 shot room1", "3500 key Return", "4000 key Right",
+               "14000 shot room2", "14500 key Return", "15000 key Left",
+               "19000 shot back"],
+              {"room1": ["cap:2"], "room2": ["cap:79"],
+               "back": ["cap:85"]},
+              3),   # ego's cel on arrival depends on the cycle Right
+                    # was pressed: variants 1 and 2 press it later
+}
+for _p in ("lines", "fill", "pens", "ctrl"):
+    SCENARIOS["p" + _p] = ("p" + _p, 2, ["1 capture"],
+                           ["2500 shot pic"],
+                           {"pic": ["mapvis:pics/p%s.map" % _p]})
+    SCENARIOS["pr" + _p] = ("pr" + _p, 1,
+                            ["1 capture", "1 reply 97 30"],
+                            ["2500 shot pri"],
+                            {"pri": ["mappri:pics/p%s.map" % _p]})
+for _n in range(3):
+    SCENARIOS["qpri%d" % _n] = ("qpri%d" % _n, 1,
+                                ["1 capture", "1 reply 97 30"],
+                                ["2500 shot pri"], {"pri": ["cap:1"]})
+
+
+def fail(msg, status=1):
+    sys.stderr.write("oracle-compare: %s\n" % msg)
+    sys.exit(status)
+
+
+def parse_args(args):
+    only, top = None, 8
+    while args and args[0] in ("--only", "--top"):
+        if len(args) < 2:
+            fail("%s needs a value" % args[0], 2)
+        if args[0] == "--only":
+            only = args[1].split(",")
+            unknown = [n for n in only if n not in SCENARIOS]
+            if unknown:
+                fail("no scenario %s (%s)" % (", ".join(unknown),
+                                              " ".join(SCENARIOS)), 2)
+        else:
+            if not args[1].isdigit() or not 0 <= int(args[1]) <= 32:
+                fail("--top: %r is not a line from 0 to 32" % args[1], 2)
+            top = int(args[1])
+        args = args[2:]
+    if len(args) == 3 and args[2] == "scummvm":
+        oracle = ("scummvm",)
+    elif len(args) == 3 and args[2] == "agi16":
+        oracle = ("dosbox", "--interp", None)
+    elif len(args) == 5 and args[2] == "sierra":
+        oracle = ("dosbox", "--interp", args[3])
+        if not os.path.isdir(args[3]):
+            fail("%s: not a directory" % args[3], 2)
+    else:
+        sys.stderr.write(__doc__)
+        sys.exit(2)
+    exe, out = args[0], args[1]
+    if not os.path.isfile(exe):
+        fail("%s: not a file" % exe, 2)
+    if os.path.exists(out):
+        fail("%s: already exists" % out, 2)
+    cmd = {"sierra": args[-1], "agi16": "agi16 ."}.get(args[2])
+    return only or list(SCENARIOS), top, exe, out, oracle, cmd
+
+
+def cap_name(n, v, cycle):
+    """The 8.3 name of scenario number n's capture at a cycle, in its
+    variant v."""
+    return "O%02d%d%04d.CAP" % (n, v, cycle)
+
+
+def variants(name):
+    return SCENARIOS[name][5] if len(SCENARIOS[name]) > 5 else 1
+
+
+def shifted(cycle, v):
+    """A key script's cycle in variant v: from cycle 3 on (after the
+    first window closes), v cycles later."""
+    return cycle + v if cycle >= 3 else cycle
+
+
+def run_agi16(work, exe, names):
+    """Run each scenario's key script under agi16, in one DOSBox-X."""
+    shutil.copy(exe, os.path.join(work, "agi16.exe"))
+    bat = []
+    for n, name in enumerate(names):
+        game, cycles, keys = SCENARIOS[name][:3]
+        for v in range(variants(name)):
+            script = []
+            for k in keys:
+                words = k.split()
+                c = shifted(int(words[0]), v)
+                script.append(" ".join(
+                    [str(c)] + (["capture", cap_name(n, v, c)]
+                                if words[1] == "capture" else words[1:])))
+            with open(os.path.join(work, "OK%02d%d.TXT" % (n, v)), "w") as f:
+                f.write("".join(line + "\r\n" for line in script))
+            bat.append("agi16 /fast /errout /cycles:%d /keys:OK%02d%d.TXT %s "
+                       "> OK%02d%d.OUT" % (shifted(cycles, v), n, v, game,
+                                           n, v))
+    with open(os.path.join(work, "ORACLE.BAT"), "w") as f:
+        f.write("".join(line + "\r\n" for line in bat))
+    env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
+    errors = []
+    with open(os.path.join(work, "dosbox.log"), "w") as log:
+        try:
+            r = subprocess.run(("timeout", "-k", "10", "600", "dosbox-x",
+                                "-defaultconf", "-silent", "-nogui", "-nomenu",
+                                "-set", "cpu cycles=max",
+                                "-set", "dosbox machine=ega",
+                                "-c", 'mount c "%s"' % work, "-c", "c:",
+                                "-c", "ORACLE.BAT", "-c", "exit"),
+                               env=env, stdout=log, stderr=subprocess.STDOUT)
+            if r.returncode:
+                errors.append("agi16's runs: DOSBox-X exited with status %d%s "
+                              "(work/dosbox.log)"
+                              % (r.returncode, ", timed out"
+                                 if r.returncode == 124 else ""))
+        except OSError as e:
+            errors.append("agi16's runs: %s: %s" % (e.filename, e.strerror))
+    for n, name in enumerate(names):
+        for v in range(variants(name)):
+            try:
+                text = open(os.path.join(work, "OK%02d%d.OUT" % (n, v)),
+                            errors="replace").read().strip()
+            except OSError:
+                text = "(no output: the run did not happen)"
+            if text:
+                errors.append("%s: agi16: %s" % (name, text))
+    return errors
+
+
+def cap_diff(*args):
+    """cap-diff's status and output; status 2 also for a failure to run
+    it at all."""
+    try:
+        r = subprocess.run((sys.executable, "-I",
+                            os.path.join(HERE, "cap-diff"), "--max", "8")
+                           + args, capture_output=True, text=True)
+    except OSError as e:
+        return 2, "cap-diff: %s" % e.strerror
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def pixels(text):
+    """The pixels a cap-diff output reports as different."""
+    n = 0
+    for line in text.splitlines():
+        words = line.split()
+        if line[:1] not in (" ", "y", ".") and len(words) > 1 \
+                and words[1].isdigit():
+            n += int(words[1])
+    return n
+
+
+def references(work, n, name, refs):
+    """(label, cap-diff operand, is an agi16 capture, problem or None)
+    for each reference, each variant of a capture its own."""
+    specs = []
+    for ref in refs:
+        kind, arg = ref.split(":", 1)
+        if kind == "cap":
+            for v in range(variants(name)):
+                c = shifted(int(arg), v)
+                path = os.path.join(work, cap_name(n, v, c))
+                specs.append(("cap:%d%s" % (c, "/%d" % v if v else ""), path,
+                              True, None if os.path.isfile(path) else
+                              "%s: missing (agi16 did not capture it)"
+                              % os.path.basename(path)))
+        else:
+            path = os.path.join(TOP, "tests", "expect", arg)
+            specs.append((ref, "%s:%s" % (kind, path), False,
+                          None if os.path.isfile(path) else
+                          "%s: missing" % path))
+    return specs
+
+
+def compare(work, sdir, n, name, shot, refs, top):
+    """(MATCH, DIFFER or ERROR, the report lines) for one screenshot."""
+    png = os.path.join(sdir, shot + ".png")
+    cap = os.path.join(sdir, shot + ".cap")
+    if not os.path.exists(png):
+        return "ERROR", ["  %s: ERROR no screenshot" % shot]
+    try:
+        r = subprocess.run((sys.executable, "-I",
+                            os.path.join(HERE, "shot-decode"), png, cap),
+                           capture_output=True, text=True)
+        rc, text = r.returncode, (r.stdout + r.stderr).strip()
+    except OSError as e:
+        rc, text = 2, "shot-decode: %s" % e.strerror
+    if rc:
+        return "ERROR", ["  %s: ERROR not decoded: %s" % (shot, text)]
+    # the whole screen is compared moved up as far as the game area is
+    # lower than agi16's (--top; down, if it is higher): text windows
+    # are placed with it
+    shift = ("--shift-a", str(top - 8)) if top != 8 else ()
+    moved = (" (moved %s %d lines)" % ("up" if top > 8 else "down",
+                                       abs(top - 8)) if top != 8 else "")
+    errors, results = [], []
+    for ref, spec, screen, problem in references(work, n, name, refs):
+        if problem:
+            errors.append("%s: %s" % (ref, problem))
+            continue
+        # each comparison: (label, args, status, output); status None
+        # for a game area under text, which only the whole screen judges
+        comps = []
+        rc, text = cap_diff("--game", "--top-a", str(top), cap, spec)
+        if rc == 3 and screen:
+            comps.append(("game area", None, None, text))
+        else:
+            comps.append(("game area", ("--game", "--top-a", str(top)),
+                          rc, text))
+        if screen:
+            rc, text = cap_diff(*shift + (cap, spec))
+            comps.append(("whole screen" + moved, shift, rc, text))
+        # a status of 2, or 3 against a map (whose game area has no text
+        # over it), is an input error: the comparison was not made
+        bad = [c for c in comps if c[2] not in (None, 0, 1)]
+        if bad:
+            errors += ["%s: %s: %s" % (ref, c[0], c[3] or "cap-diff failed")
+                       for c in bad]
+            continue
+        failed = [c for c in comps if c[2] == 1]
+        results.append((len(failed), sum(pixels(c[3]) for c in failed),
+                        ref, spec, screen, comps))
+
+    def describe(comps):
+        return "; ".join("%s %s" % (c[0], "(text over it)" if c[2] is None
+                                    else "MATCH" if c[2] == 0 else
+                                    "DIFFER (%s)" % c[3].splitlines()[0])
+                         for c in comps)
+
+    def as_drawn(spec, screen):
+        if top == 8 or not screen:
+            return []
+        rc, text = cap_diff(cap, spec)
+        return ["    whole screen as drawn, for the record: %s"
+                % ("the same" if rc == 0 else text.splitlines()[0]
+                   if rc == 1 and text else "not compared: %s" % text)]
+
+    out = []
+    match = next((r for r in results if r[0] == 0), None)
+    if match:
+        _, _, ref, spec, screen, comps = match
+        out.append("  %s: MATCH %s: %s" % (shot, ref, describe(comps)))
+        out += as_drawn(spec, screen)
+    elif results:
+        _, _, ref, spec, screen, comps = min(results, key=lambda r: r[:2])
+        out.append("  %s: DIFFER from every reference; closest %s: %s"
+                   % (shot, ref, describe(comps)))
+        for label, args, rc, text in comps:
+            if rc != 1:
+                continue
+            out += ["    " + line for line in text.splitlines()]
+            prc, ptext = cap_diff(*args + (
+                "--png", os.path.join(sdir, "%s-%s" % (
+                    shot, "game" if "--game" in args else "screen")),
+                cap, spec))
+            if prc not in (0, 1):
+                errors.append("%s: images not written: %s" % (ref, ptext))
+        out += as_drawn(spec, screen)
+    if errors:
+        out.insert(0, "  %s: ERROR %s" % (
+            shot, "no reference could be compared" if not results else
+            "some references could not be compared"))
+        out += ["    error: " + e for e in errors]
+        return "ERROR", out
+    return ("MATCH" if match else "DIFFER"), out
+
+
+def main():
+    names, top, exe, out, oracle, cmd = parse_args(sys.argv[1:])
+    if not os.environ.get("DISPLAY"):
+        fail("no X display (run it under xvfb-run)", 2)
+    work = os.path.join(out, "work")
+    os.makedirs(work)
+    report = ["oracle: %s%s" % (oracle[0], " (%s)" % cmd if cmd else ""),
+              "game area of the oracle from line %d" % top]
+    counts = {"MATCH": 0, "DIFFER": 0, "ERROR": 0}
+    status = 0
+    try:
+        for game in ("hello", "room", "ego", "world"):
+            shutil.copytree(os.path.join(TOP, "tests", "fixtures", game),
+                            os.path.join(work, game))
+        r = subprocess.run((sys.executable, "-I",
+                            os.path.join(HERE, "make-fixtures"), work),
+                           capture_output=True, text=True)
+        if r.returncode:
+            raise RunFailed("make-fixtures: %s" % (r.stdout + r.stderr)
+                            .strip())
+        if oracle[-1] is None:
+            # agi16 as its own oracle: an interpreter directory holding it
+            idir = os.path.join(out, "agi16-oracle")
+            os.mkdir(idir)
+            shutil.copy(exe, os.path.join(idir, "agi16.exe"))
+            oracle = oracle[:-1] + (idir,)
+        errors = run_agi16(work, exe, names)
+        report += ["ERROR " + e for e in errors]
+        status = 1 if errors else 0
+        for n, name in enumerate(names):
+            game, _, _, script, shots = SCENARIOS[name][:5]
+            sdir = os.path.join(out, name)
+            sfile = os.path.join(out, name + ".script")
+            with open(sfile, "w") as f:
+                f.write("".join(line + "\n" for line in script))
+            argv = (sys.executable, "-I", os.path.join(HERE, "oracle-shots")) \
+                + oracle + (os.path.join(work, game), sdir, sfile) \
+                + ((cmd,) if cmd else ())
+            r = subprocess.run(argv, capture_output=True, text=True)
+            report.append("%s (%s):" % (name, game))
+            if r.returncode:
+                report.append("  ERROR oracle run (status %d):" % r.returncode)
+                report += ["    " + line for line in
+                           (r.stderr.strip() or "(no message)").splitlines()]
+                status = 1
+            for shot, refs in shots.items():
+                result, lines = compare(work, sdir, n, name, shot, refs, top)
+                counts[result] += 1
+                report += lines
+    except (OSError, RunFailed) as e:
+        report.append("ERROR the run stopped: %s" % e)
+        status = 1
+    finally:
+        report.append("%d MATCH, %d DIFFER, %d ERROR"
+                      % (counts["MATCH"], counts["DIFFER"], counts["ERROR"]))
+        with open(os.path.join(out, "REPORT.txt"), "w") as f:
+            f.write("".join(line + "\n" for line in report))
+        print("\n".join(report))
+    sys.exit(1 if status or counts["ERROR"] else 0)
+
+
+class RunFailed(Exception):
+    pass
+
+
+if __name__ == "__main__":
+    main()

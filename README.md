@@ -96,6 +96,8 @@ There are two differences:
 | [docs/COVERAGE.md](docs/COVERAGE.md) | resource formats and command coverage, by milestone |
 | [docs/LICENSE-PROVENANCE.md](docs/LICENSE-PROVENANCE.md) | license audit of every reference, and the rules for using them |
 | [docs/MILESTONE-1.md](docs/MILESTONE-1.md) | scope, exit criteria and task list for the first milestone |
+| [docs/ORACLES.md](docs/ORACLES.md) | comparing agi16's screens with 2.936 and ScummVM run as black boxes: tools, scenarios, limits, results |
+| [docs/OBSERVATIONS.md](docs/OBSERVATIONS.md) | what 2.936 was observed to do, and what is still to be observed |
 
 ## Files
 

@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Compare two screens: an oracle's and agi16's.
+
+usage: scripts/cap-diff [--game] [--top-a N] [--top-b N] [--shift-a N]
+                        [--max N] [--png PREFIX] [--scale N] A B
+       scripts/cap-diff [--game] [--top-a N] --png PREFIX [--scale N] A
+
+Each of A and B is one of:
+
+    FILE          an agi16 capture (docs/ARCHITECTURE.md, "Framebuffer
+                  captures"), or a PNG screenshot, decoded as
+                  scripts/shot-decode does (with its default tolerance)
+    vis:DUMP      the visual plane of an agi16 dump, as the screen shows
+    pri:DUMP      it, or its priority plane as show.pri.screen shows it:
+                  the game area from line 8, the rest of the screen
+                  black. DUMP names a record as scripts/check-dump does
+                  (PATH@N, PATH@N:K, PATH@N+, PATH@+)
+    mapvis:MAP    the same for a hand-authored expected map
+    mappri:MAP    (tests/expect/pics/README.md)
+
+Prints each difference as A's colour -> B's colour, in runs along a row,
+after a summary of how many pixels differ and the rectangle they lie
+in, at most N runs (--max, default 20):
+
+    screen: 1180 pixels differ, x 0-319, y 0-7
+    y 3, x 8-15: 15 -> 0
+
+Coordinates are screen pixels (320 x 200). With --game, only the game
+area is compared, in AGI pixels (160 x 168, y from its top): each AGI
+pixel's two screen pixels must be one colour in both screens, as any
+interpreter draws them, or that is reported (exit 3). Use --game
+when the oracle's status line or text rows are not part of the
+question, for example a show.pri.screen capture. --top-a and --top-b
+give the screen line where A's and B's game area starts (default 8, as
+agi16 places it; from 0 to 32), for an oracle that places it elsewhere
+(docs/ORACLES.md): where it starts is itself an observation, compared
+without --game. --shift-a N (without --game, from -32 to 32) compares
+the whole screen with A moved up N lines (down, if N is negative),
+black lines coming in at the other edge: for an oracle whose whole
+screen, text windows included, is lower (or higher) than agi16's. The
+lines of A moved off the screen must be black: any pixel there that is
+not is a difference, reported on a line of its own after the others:
+
+    screen: 12 pixels of A moved off the screen are not black, x 0-11, y 3-3
+
+(coordinates in A, as it was before it was moved). Without --shift-a,
+the screens are compared as they are, with nothing moved.
+
+--png PREFIX writes PREFIX-a.png (and PREFIX-b.png) of the screens, and
+with two, PREFIX-diff.png, B with the pixels that are the same as A's
+dimmed, and PREFIX-mask.png, white where they differ. Each screen pixel
+is drawn --scale (default 2, at most 16) times in each direction (AGI
+pixels with --game: 2 x scale wide, scale high).
+
+Exits 0 if the screens are the same, 1 if they differ, 2 on bad
+arguments or input (a missing or malformed file, for example), and 3
+if, with --game, a game area is not whole AGI pixels (text drawn over
+it, for example), so that it cannot be compared in AGI pixels.
+
+This is a host-side test tool. It is not part of agi16.exe.
+"""
+
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import capfile  # noqa: E402
+import picmap  # noqa: E402
+
+SW, SH, W, H, TOP = (capfile.SW, capfile.SH, capfile.W, capfile.H,
+                     capfile.TOP)
+
+
+class Usage(Exception):
+    pass
+
+
+class NotWhole(capfile.CapError):
+    """A game area that is not whole AGI pixels."""
+
+
+def load(spec):
+    """A screen: SH rows of SW colour numbers."""
+    for prefix, read, which in (("vis:", picmap.dump_planes, 0),
+                                ("pri:", picmap.dump_planes, 1),
+                                ("mapvis:", picmap.read_map, 0),
+                                ("mappri:", picmap.read_map, 1)):
+        if spec.startswith(prefix):
+            try:
+                plane = read(spec[len(prefix):])[which]
+            except (picmap.MapError, OSError) as e:
+                raise capfile.CapError(str(e))
+            pixels = [[0] * SW for _ in range(SH)]
+            for y in range(H):
+                for x in range(W):
+                    pixels[TOP + y][2 * x] = pixels[TOP + y][2 * x + 1] = \
+                        plane[y][x] & 0x0F
+            return pixels
+    try:
+        with open(spec, "rb") as f:
+            head = f.read(8)
+    except OSError as e:
+        raise capfile.CapError("%s: %s" % (spec, e.strerror))
+    if head == capfile.PNG_SIG:
+        return capfile.decode_screenshot(spec)[0]
+    return capfile.read_cap(spec)
+
+
+def area(pixels, game, top, name):
+    if not game:
+        return pixels
+    rows, bad = capfile.game_area(pixels, top)
+    if rows is None:
+        raise NotWhole(
+            "%s: screen pixels (%d,%d) and (%d,%d) differ, so the game "
+            "area is not whole AGI pixels" % (name, bad[0], bad[1],
+                                              bad[0] + 1, bad[1]))
+    return rows
+
+
+def differences(a, b, label, most):
+    h, w = len(a), len(a[0])
+    runs, count = [], 0
+    x0 = y0 = None
+    x1 = y1 = -1
+    for y in range(h):
+        x = 0
+        while x < w:
+            if a[y][x] == b[y][x]:
+                x += 1
+                continue
+            start, ca, cb = x, a[y][x], b[y][x]
+            while x < w and a[y][x] == ca and b[y][x] == cb:
+                x += 1
+            count += x - start
+            runs.append("y %d, x %d-%d: %d -> %d" % (y, start, x - 1, ca, cb))
+            x0 = start if x0 is None else min(x0, start)
+            x1 = max(x1, x - 1)
+            y0 = y if y0 is None else y0
+            y1 = y
+    if not count:
+        return []
+    out = ["%s: %d pixels differ, x %d-%d, y %d-%d"
+           % (label, count, x0, x1, y0, y1)]
+    out += runs[:most]
+    if len(runs) > most:
+        out.append("... %d more runs" % (len(runs) - most))
+    return out
+
+
+def pngs(prefix, a, b, game, scale):
+    sx = 2 * scale if game else scale
+
+    def put(name, rows):
+        capfile.write_png("%s-%s.png" % (prefix, name),
+                          [[c for c in row for _ in range(sx // scale)]
+                           for row in rows], scale)
+
+    put("a", [[capfile.EGA[c] for c in row] for row in a])
+    if b is None:
+        return
+    put("b", [[capfile.EGA[c] for c in row] for row in b])
+    put("diff", [[capfile.EGA[q] if p != q
+                  else tuple(v // 4 for v in capfile.EGA[q])
+                  for p, q in zip(ra, rb)] for ra, rb in zip(a, b)])
+    put("mask", [[(255, 255, 255) if p != q else (0, 0, 0)
+                  for p, q in zip(ra, rb)] for ra, rb in zip(a, b)])
+
+
+def moved(pixels, shift):
+    """pixels moved up shift lines (down, if negative), black lines
+    coming in, and a report line for the pixels moved off the screen
+    that are not black, or None."""
+    if shift > 0:
+        gone, kept = range(shift), pixels[shift:] + [[0] * SW] * shift
+    else:
+        gone = range(SH + shift, SH)
+        kept = [[0] * SW] * -shift + pixels[:SH + shift]
+    lit = [(x, y) for y in gone for x in range(SW) if pixels[y][x]]
+    note = None
+    if lit:
+        xs, ys = [p[0] for p in lit], [p[1] for p in lit]
+        note = ("screen: %d pixels of A moved off the screen are not black, "
+                "x %d-%d, y %d-%d" % (len(lit), min(xs), max(xs), min(ys),
+                                      max(ys)))
+    return [list(r) for r in kept], note
+
+
+def number(opt, v, lo, hi):
+    if not v.lstrip("-").isdigit() or v.startswith("--") or \
+            (v.startswith("-") and lo >= 0) or not lo <= int(v) <= hi:
+        raise Usage("%s: %r is not a number from %d to %d" % (opt, v, lo, hi))
+    return int(v)
+
+
+def main():
+    args = sys.argv[1:]
+    game, most, prefix, scale, files = False, 20, None, 2, []
+    tops = [TOP, TOP]
+    shift = 0
+    try:
+        while args:
+            a = args.pop(0)
+            if a == "--game":
+                game = True
+            elif a in ("--max", "--png", "--scale", "--top-a", "--top-b",
+                       "--shift-a"):
+                if not args:
+                    raise Usage("%s needs a value" % a)
+                v = args.pop(0)
+                if a == "--max":
+                    most = number(a, v, 0, 1 << 30)
+                elif a == "--scale":
+                    scale = number(a, v, 1, 16)
+                elif a == "--top-a":
+                    tops[0] = number(a, v, 0, SH - H)
+                elif a == "--top-b":
+                    tops[1] = number(a, v, 0, SH - H)
+                elif a == "--shift-a":
+                    shift = number(a, v, -(SH - H), SH - H)
+                else:
+                    prefix = v
+            elif a.startswith("--"):
+                raise Usage("unknown option %s" % a)
+            else:
+                files.append(a)
+        if not (len(files) == 2 or (len(files) == 1 and prefix)):
+            raise Usage("give two screens, or one with --png")
+        if not game and tops != [TOP, TOP]:
+            raise Usage("--top-a and --top-b need --game")
+        if game and shift:
+            raise Usage("--shift-a is for the whole screen, not --game")
+    except Usage as e:
+        sys.stderr.write("cap-diff: %s\n%s" % (e, __doc__))
+        sys.exit(2)
+    note = None
+    try:
+        screens = [area(load(f), game, top, f)
+                   for f, top in zip(files, tops)]
+        if shift:
+            screens[0], note = moved(screens[0], shift)
+    except NotWhole as e:
+        print(e)
+        sys.exit(3)
+    except capfile.CapError as e:
+        print(e)
+        sys.exit(2)
+    out = []
+    if len(screens) == 2:
+        out = differences(screens[0], screens[1],
+                          "game" if game else "screen", most)
+        if note:
+            out.append(note)
+    if prefix:
+        try:
+            pngs(prefix, screens[0], screens[1] if len(screens) == 2
+                 else None, game, scale)
+        except OSError as e:
+            print("%s: %s" % (e.filename, e.strerror))
+            sys.exit(2)
+    for line in out:
+        print(line)
+    sys.exit(1 if out else 0)
+
+
+main()

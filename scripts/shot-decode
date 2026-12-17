@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Decode a screenshot of an oracle interpreter into a capture.
+
+usage: scripts/shot-decode [--tolerance N] PNG OUT
+
+PNG is a screenshot of the whole mode 0Dh screen, as ScummVM or
+DOSBox-X saves one (docs/ORACLES.md): 320 x 200, or that scaled by whole
+numbers in each direction (640 x 400, 640 x 200), with no filtering,
+aspect correction or border. Each screen pixel's block must be one
+colour, and that colour within N (default 8) of an EGA colour in each of
+red, green and blue, N at most 42 (interpreters' palettes differ slightly: ScummVM's
+red is #AD0000, the EGA's #AA0000).
+
+OUT is written as an agi16 capture file (docs/ARCHITECTURE.md,
+"Framebuffer captures"), so that scripts/check-captures and
+scripts/cap-diff compare it with agi16's own captures and dumps.
+
+Prints the scale found and each colour seen, with its EGA number. Exits
+0 if OUT was written, 1 if the screenshot cannot be decoded (with the
+reason, naming the first pixel at fault), 2 on bad arguments.
+
+This is a host-side test tool. It is not part of agi16.exe.
+"""
+
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import capfile  # noqa: E402
+
+
+def main():
+    args = sys.argv[1:]
+    tolerance = 8
+    if len(args) == 4 and args[0] == "--tolerance":
+        if not args[1].isdigit() or int(args[1]) > 42:
+            sys.stderr.write("shot-decode: bad tolerance %r\n" % args[1])
+            sys.exit(2)
+        tolerance = int(args[1])
+        args = args[2:]
+    if len(args) != 2:
+        sys.stderr.write(__doc__)
+        sys.exit(2)
+    png, out = args
+    try:
+        pixels, found = capfile.decode_screenshot(png, tolerance)
+    except capfile.CapError as e:
+        print(e)
+        sys.exit(1)
+    try:
+        with open(out, "wb") as f:
+            f.write(capfile.cap_bytes(pixels))
+    except OSError as e:
+        print("%s: %s" % (out, e.strerror))
+        sys.exit(1)
+    print("%s: scale %d x %d" % (png, *found["scale"]))
+    for rgb, n in sorted(found["colours"].items(), key=lambda c: c[1]):
+        print("  %s -> %d" % (capfile.hexrgb(rgb), n))
+
+
+main()

@@ -36,4 +36,8 @@ Behaviour agi16 has chosen without an observation, to test against
   "Mirrored cels");
 - the quit prompt with `f15` or `v21` set;
 - a window opened and closed between `draw.pic` and `show.pic`;
-- the length and nesting limits of a message's text.
+- the length and nesting limits of a message's text;
+- the screen line where the game area starts. agi16 uses line 8;
+  ScummVM, emulating 2.917, draws it from line 16, with its text
+  windows lower by the same amount (ORACLES.md, "Results"). That is not
+  an observation of 2.936.
