@@ -198,16 +198,26 @@ def write_manifest(revision, nxt, entries):
 
 
 # An approved oracle's sidecar, SHA256.KIND.oracle: "key: value" lines,
-# each required key once; note lines are optional
+# each required key once; note lines are optional. A capture (a KIND
+# whose last part is cap) also needs top, the screen line its game area
+# starts on: 0 to 32, since the 168 lines must fit in 200; other kinds
+# may not have it
 ORACLE_KEYS = ("reviewer", "date", "interpreter", "version")
+CAPTURE_KEYS = ("top",)
+MAX_TOP = 200 - 168
 INTERPRETERS = ("sierra-2.936", "scummvm")
 KIND = re.compile(r"[a-z0-9]+(\.[a-z0-9]+)*$")
 OTHER_FILES = ("MANIFEST", "README.md")
 
 
 def read_oracle(path):
-    """The sidecar's fields, or QpriError naming what is wrong."""
+    """The sidecar's fields, or QpriError naming what is wrong. top, for
+    a capture, is returned as an int."""
     fields = {}
+    name = os.path.basename(path)
+    kind = name[:-len(".oracle")].partition(".")[2]
+    capture = kind.split(".")[-1] == "cap"
+    required = ORACLE_KEYS + (CAPTURE_KEYS if capture else ())
     for i, line in enumerate(open(path), 1):
         line = line.rstrip("\n")
         if not line.strip() or line.startswith("#"):
@@ -219,14 +229,23 @@ def read_oracle(path):
             raise QpriError("%s: expected KEY: VALUE" % where)
         if key == "note":
             continue
-        if key not in ORACLE_KEYS:
+        if key in CAPTURE_KEYS and not capture:
+            raise QpriError("%s: %s is only for a capture (KIND ending in "
+                            "cap)" % (where, key))
+        if key not in required:
             raise QpriError("%s: unknown key %s" % (where, key))
         if key in fields:
             raise QpriError("%s: %s given twice" % (where, key))
         fields[key] = value
-    for key in ORACLE_KEYS:
+    for key in required:
         if key not in fields:
-            raise QpriError("%s: no %s" % (os.path.basename(path), key))
+            raise QpriError("%s: no %s" % (name, key))
+    if capture:
+        top = fields["top"]
+        if not re.match(r"(0|[1-9][0-9]?)$", top) or int(top) > MAX_TOP:
+            raise QpriError("%s: top %s is not a line from 0 to %d"
+                            % (name, top, MAX_TOP))
+        fields["top"] = int(top)
     if not re.match(r"[0-9]{4}-[0-9]{2}-[0-9]{2}$", fields["date"]):
         raise QpriError("%s: date %s is not YYYY-MM-DD"
                         % (os.path.basename(path), fields["date"]))

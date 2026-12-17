@@ -245,6 +245,47 @@ bad_sidecar unknown "unknown key reviwer" 's/^reviewer/reviwer/'
 bad_sidecar twice "reviewer given twice" '1p'
 bad_sidecar empty "expected KEY: VALUE" 's/^version: .*/version:/'
 
+# a capture (KIND ending in cap) also records top, the line its game
+# area starts on (0 to 32), which --top prints; no other kind may
+capside="$sidecar
+top: 16"
+printf 'capture\n' > "$work/ok/$P.pri.cap"
+printf '%s\n' "$capside" > "$work/ok/$P.pri.cap.oracle"
+accepts capture base
+if [ "$(qm_in base --expect qpri0 pri.cap 2>&1)" = "$work/ok/$P.pri.cap" ]
+then ok; else not_ok "capture: --expect did not find it"; fi
+if [ "$(qm_in base --top qpri0 pri.cap 2>&1)" = 16 ]; then ok
+else not_ok "capture: --top did not print 16"; fi
+if qm_in base --top qpri0 pri > "$work/out" 2>&1; then
+    not_ok "capture: --top accepted a kind that is not a capture"
+elif grep -qF "pri is not a capture" "$work/out"; then ok
+else not_ok "capture: --top, wrong message"; sed 's/^/    /' "$work/out"; fi
+if qm_in base --top qpri1 pri.cap > /dev/null 2>&1; then
+    not_ok "capture: --top gave a line for qpri1, which has no oracle"
+else ok; fi
+# bad_top NAME TEXT EDIT: qpri0's capture sidecar with sed EDIT is
+# rejected, by the check and by --top, saying TEXT
+bad_top() {
+    printf '%s\n' "$capside" | sed "$3" > "$work/ok/$P.pri.cap.oracle"
+    rejects "$1" base "$2"
+    if qm_in base --top qpri0 pri.cap > /dev/null 2>&1; then
+        not_ok "$1: --top accepted it"
+    else ok; fi
+}
+bad_top notop "$P.pri.cap.oracle: no top" '/^top/d'
+bad_top toobig "top 33 is not a line from 0 to 32" 's/^top: .*/top: 33/'
+bad_top zero "top 016 is not a line from 0 to 32" 's/^top: .*/top: 016/'
+bad_top sign "top -8 is not a line from 0 to 32" 's/^top: .*/top: -8/'
+bad_top word "top line is not a line from 0 to 32" 's/^top: .*/top: line/'
+bad_top twicetop "top given twice" '$p'
+for t in 0 8 32; do
+    printf '%s\n' "$capside" | sed "s/^top: .*/top: $t/" > "$work/ok/$P.pri.cap.oracle"
+    if [ "$(qm_in base --top qpri0 pri.cap 2>&1)" = "$t" ]; then ok
+    else not_ok "capture: top $t not accepted"; fi
+done
+rm "$work/ok/$P.pri.cap" "$work/ok/$P.pri.cap.oracle"
+bad_sidecar nocapture "top is only for a capture" '$a top: 8'
+
 # bad_file NAME TEXT COMMAND: after COMMAND in the approved directory,
 # the check is rejected, saying TEXT
 bad_file() {
