@@ -22,7 +22,10 @@ speaker or Tandy 3-voice sound.
 AGI draws into two 160×168 logical screens: the visual screen (16
 colours) and the priority screen (priority and control values). Each
 logical pixel is doubled horizontally on a 320×200 display. The game area
-sits between the status line and the input line.
+starts at the top of the screen, as 2.936 places it when no
+`configure.screen` has been called; a game that turns on the status line
+or the input line moves it with `configure.screen`, which agi16 does not
+implement yet.
 
 agi16 keeps both logical screens in one packed buffer, which is the
 source of truth (ARCHITECTURE.md, "Compositing"). A per-adapter
@@ -55,8 +58,10 @@ are turned into table indices once; then for each plane, selected with
 the Sequencer map mask in write mode 0, a byte is one OR of two lookups
 in that plane's tables (2 KB in all), with no shifts.
 
-**Placement.** The game area's 168 lines start at screen line 8, below
-the status line (text row 0); this is to be confirmed against 2.936.
+**Placement.** The game area's 168 lines start at screen line 0 (text
+rows 0-20), with lines 168-199 (text rows 21-24) below it, as 2.936
+draws a game that has not called `configure.screen`
+(OBSERVATIONS.md, "The screen"; #26).
 In mode 0Dh's default palette, AGI colour n is EGA colour n, so the
 colour map is the identity. Mode 0Dh is set with INT 10h function 00h,
 and the mode agi16 found is put back the same way on exit

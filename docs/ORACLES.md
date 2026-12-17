@@ -98,9 +98,10 @@ Each screenshot is compared with every reference, in two ways:
 - the **game area** alone, in AGI pixels, with the oracle's game area
   starting at the line given by `--top` (0 to 32);
 - the **whole screen** (against agi16's captures), with the oracle's
-  screen moved up `--top` − 8 lines, or down if `--top` is below 8.
-  agi16 places the game area at line 8, and text windows are placed
-  with the game area. The lines moved off the screen must be black:
+  screen moved up `--top` lines, so that its game area is where
+  agi16's is. agi16 places the game area at line 0, as 2.936 does in
+  these games (before #26 it used line 8; the results below from before
+  then say so), and text windows are placed with the game area. The lines moved off the screen must be black:
   anything else there is a difference, so moving the screen cannot hide
   content.
 

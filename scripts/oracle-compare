@@ -36,12 +36,14 @@ Each screenshot is compared with every reference, with
 scripts/cap-diff:
 
 - game area: the game area alone, in AGI pixels, the oracle's starting
-  at line N (--top, from 0 to 32, default 8). If text is drawn over
-  it, it is not whole AGI pixels and only the whole screen is compared;
-- whole screen (agi16's captures only): the oracle's moved up N - 8
-  lines (down, if N is below 8), since text windows are placed with
-  the game area; the lines moved off the screen must be black;
-- whole screen as drawn, when N is not 8: the screens as they are,
+  at line N (--top, from 0 to 32, default 0, agi16's line). If text
+  is drawn over it, it is not whole AGI pixels and only the whole
+  screen is compared;
+- whole screen (agi16's captures only): the oracle's moved up N lines,
+  so that its game area is where agi16's is (line 0), since text
+  windows are placed with the game area; the lines moved off the
+  screen must be black;
+- whole screen as drawn, when N is not 0: the screens as they are,
   reported for the record only, since the line is itself an
   observation (docs/ORACLES.md).
 
@@ -75,6 +77,8 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# the screen line where agi16 starts the game area (src/gfx.h, GFX_TOP)
+AGI16_TOP = 0
 TOP = os.path.dirname(HERE)
 
 # NAME: (game, agi16 cycles, agi16 key script lines, oracle script
@@ -157,7 +161,7 @@ def fail(msg, status=1):
 
 
 def parse_args(args):
-    only, top = None, 8
+    only, top = None, AGI16_TOP
     while args and args[0] in ("--only", "--top"):
         if len(args) < 2:
             fail("%s needs a value" % args[0], 2)
@@ -322,9 +326,10 @@ def compare(work, sdir, n, name, shot, refs, top):
     # the whole screen is compared moved up as far as the game area is
     # lower than agi16's (--top; down, if it is higher): text windows
     # are placed with it
-    shift = ("--shift-a", str(top - 8)) if top != 8 else ()
-    moved = (" (moved %s %d lines)" % ("up" if top > 8 else "down",
-                                       abs(top - 8)) if top != 8 else "")
+    d = top - AGI16_TOP
+    shift = ("--shift-a", str(d)) if d else ()
+    moved = (" (moved %s %d lines)" % ("up" if d > 0 else "down", abs(d))
+             if d else "")
     errors, results = [], []
     for ref, spec, screen, problem in references(work, n, name, refs):
         if problem:
@@ -360,7 +365,7 @@ def compare(work, sdir, n, name, shot, refs, top):
                          for c in comps)
 
     def as_drawn(spec, screen):
-        if top == 8 or not screen:
+        if top == AGI16_TOP or not screen:
             return []
         rc, text = cap_diff(cap, spec)
         return ["    whole screen as drawn, for the record: %s"

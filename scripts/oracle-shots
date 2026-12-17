@@ -53,7 +53,9 @@ action, each screenshot missing, and the error that stopped the run, if
 one did.
 
 Every xdotool call is checked. A window search that finds nothing yet
-(status 1, no message) is waited out; any other failure, of the search,
+(status 1, no message), or that fails on a window the interpreter
+destroyed meanwhile (BadWindow, while it starts up), is waited out; any
+other failure, of the search,
 of focusing the window, placing the pointer or sending a key, stops the
 run with xdotool's message, since a key that was not delivered would
 make the screenshots after it wrong.
@@ -135,8 +137,9 @@ def read_script(path):
     return actions
 
 
-# how long to wait for the interpreter's window, in seconds
-WINDOW_WAIT = 10
+# how long to wait for the interpreter's window, in seconds (it takes
+# about 1 s, but rarely ScummVM's has taken over 10 s)
+WINDOW_WAIT = 30
 
 
 class RunError(Exception):
@@ -174,23 +177,34 @@ def is_game_file(name):
     return any(fnmatch.fnmatch(name.upper(), p) for p in GAME_FILES)
 
 
+# Each version command: the first line with text it must print, and the
+# statuses it may exit with. DOSBox-X's --version starts with a blank
+# line and exits with 1 (seen with 2026.01.02), so a status alone cannot
+# tell its version from a failure: the line can.
+VERSIONS = {
+    "scummvm": (r"ScummVM \S", (0,)),
+    "dosbox-x": (r"DOSBox-X version \S", (0, 1)),
+    "import": (r"Version: \S", (0,)),
+}
+
+
 def first_line(cmd):
-    """The first line with text that cmd prints. A command that cannot
-    run, or fails, stops oracle-shots with its message, so that the
-    message is never recorded as a version."""
+    """The version line cmd prints. A command that cannot run, exits
+    with a status it should not, or prints no version line stops
+    oracle-shots with its output, so that a message is never recorded
+    as a version."""
+    pattern, statuses = VERSIONS[cmd[0]]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True)
     except OSError as e:
         fail("%s: %s" % (cmd[0], e.strerror), 2)
-    if out.returncode:
-        fail("%s failed (status %d): %s"
-             % (" ".join(cmd), out.returncode,
-                (out.stderr + out.stdout).strip() or "no message"))
-    # the first line with text: DOSBox-X's --version starts with a
-    # blank one
-    lines = [line.strip() for line in (out.stdout + out.stderr).splitlines()
-             if line.strip()]
-    return lines[0] if lines else "unknown"
+    text = (out.stdout + out.stderr).strip()
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if out.returncode not in statuses or not lines \
+            or not re.match(pattern, lines[0]):
+        fail("%s failed (status %d, no version line): %s"
+             % (" ".join(cmd), out.returncode, text or "no output"))
+    return lines[0]
 
 
 def parse_args(args):
@@ -321,17 +335,28 @@ def run(proc, actions, out):
     screenshot never appeared. RunError if the run cannot go on."""
     window = None
     deadline = time.monotonic() + WINDOW_WAIT
+    searches = bad = 0
     while window is None:
         if proc.poll() is not None:
             raise RunError("the interpreter exited with status %d"
                            % proc.returncode)
-        ids = xdotool("search", "--onlyvisible", "--pid", str(proc.pid),
-                      missing_ok=True)
+        try:
+            ids = xdotool("search", "--onlyvisible", "--pid", str(proc.pid),
+                          missing_ok=True)
+        except RunError as e:
+            # a window the interpreter destroyed while the search looked
+            # at it (ScummVM does, starting up): not found yet
+            if "BadWindow" not in str(e):
+                raise
+            bad += 1
+            ids = []
+        searches += 1
         if ids:
             window = ids[-1]
         elif time.monotonic() > deadline:
-            raise RunError("the interpreter's window did not appear in %d s"
-                           % WINDOW_WAIT)
+            raise RunError("the interpreter's window did not appear in %d s "
+                           "(%d searches, %d of them BadWindow)"
+                           % (WINDOW_WAIT, searches, bad))
         else:
             time.sleep(0.1)
     # keys go to the focused window as XTEST events, which SDL takes

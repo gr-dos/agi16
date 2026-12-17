@@ -12,7 +12,7 @@ Each of A and B is one of:
                   scripts/shot-decode does (with its default tolerance)
     vis:DUMP      the visual plane of an agi16 dump, as the screen shows
     pri:DUMP      it, or its priority plane as show.pri.screen shows it:
-                  the game area from line 8, the rest of the screen
+                  the game area from line 0, the rest of the screen
                   black. DUMP names a record as scripts/check-dump does
                   (PATH@N, PATH@N:K, PATH@N+, PATH@+)
     mapvis:MAP    the same for a hand-authored expected map
@@ -31,7 +31,7 @@ pixel's two screen pixels must be one colour in both screens, as any
 interpreter draws them, or that is reported (exit 3). Use --game
 when the oracle's status line or text rows are not part of the
 question, for example a show.pri.screen capture. --top-a and --top-b
-give the screen line where A's and B's game area starts (default 8, as
+give the screen line where A's and B's game area starts (default 0, as
 agi16 places it; from 0 to 32), for an oracle that places it elsewhere
 (docs/ORACLES.md): where it starts is itself an observation, compared
 without --game. --shift-a N (without --game, from -32 to 32) compares

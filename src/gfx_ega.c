@@ -556,7 +556,7 @@ void gfx_test(const char *prefix)
     gfx_dirty(81, 100, 1, 1);
     gfx_dirty(0, 140, 160, 1);
     gfx_flush();
-    gfx_text(0, 0, "AGI16 status line 0123456789", 15, 4);
+    gfx_text(0, 22, "AGI16 text row 22 0123456789", 15, 4);
     gfx_text(36, 24, "Hi\x80\xff" "clipped", 14, 0);
     name(path, prefix, "1.CAP");
     gfx_capture(path);

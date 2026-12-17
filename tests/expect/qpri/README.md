@@ -68,11 +68,10 @@ alone. For example, `scripts/qpri-manifest --expect qpri0 pri.cap`
 prints the path of qpri0's approved priority-screen capture.
 
 A capture is stored as the oracle drew it, so its game area need not
-start on agi16's line 8: ScummVM draws it from line 16. A test that
-compares a capture's game area with agi16's reads that line with
-`scripts/qpri-manifest --top NAME KIND` and takes the oracle's game
-area from it, never assuming line 8. Whether agi16's line 8 is right is
-a separate question for 2.936 (#26).
+start on agi16's line, 0 (as 2.936 draws these games): ScummVM draws it
+from line 16. A test that compares a capture's game area with agi16's
+reads that line with `scripts/qpri-manifest --top NAME KIND` and takes
+the oracle's game area from it, never assuming agi16's.
 
 Commit only captures of agi16's own `qpri` games, taken locally, and
 only what is allowed to be observed (docs/LICENSE-PROVENANCE.md). Never

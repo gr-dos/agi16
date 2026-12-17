@@ -31,7 +31,7 @@ write them.
 
 | Observation | Source | agi16 |
 |---|---|---|
-| With no `configure.screen` call, the 168-line game area is drawn from screen line 0; lines 168-199 stay black (the status and input lines are off). Text windows are placed with the game area. | 2.936 (Space Quest II 2.0D/F) under DOSBox-X, 2026-12-16: `scripts/oracle-compare`, qpri0 and every other scenario (ORACLES.md, "Results") | draws the game area from line 8, 8 lines lower; everything else on these screens matches once that is allowed for (#26) |
+| With no `configure.screen` call, the 168-line game area is drawn from screen line 0; lines 168-199 stay black (the status and input lines are off). Text windows are placed with the game area. | 2.936 (Space Quest II 2.0D/F) under DOSBox-X, 2026-12-16: `scripts/oracle-compare`, qpri0 and every other scenario (ORACLES.md, "Results") | the same since #26: the game area from line 0 (`GFX_TOP`, `src/gfx.h`), and windows with it. Until then it used line 8. |
 
 ## To be observed
 
