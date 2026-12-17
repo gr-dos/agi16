@@ -2,7 +2,9 @@
 """Run the milestone 1 oracle scenarios under agi16 and an oracle
 interpreter, and compare their still screens.
 
-usage: scripts/oracle-compare [--only NAMES] [--top N] AGI16 OUTDIR scummvm
+usage: scripts/oracle-compare [--only NAMES] [--approved DIR]
+           [--require-approved] AGI16 OUTDIR approved [KIND]
+       scripts/oracle-compare [--only NAMES] [--top N] AGI16 OUTDIR scummvm
        scripts/oracle-compare [--only NAMES] [--top N] AGI16 OUTDIR \\
            sierra DIR CMD
        scripts/oracle-compare [--only NAMES] AGI16 OUTDIR agi16
@@ -61,6 +63,23 @@ matches. The screenshot's result is one of:
 The report ends with the count of each. --only runs the named scenarios
 (comma-separated).
 
+approved compares agi16 with the approved screenshots of
+tests/expect/screens/ (README.md there) instead of a running oracle.
+It needs no X display, so `make test` runs it.
+
+- Each screenshot's approved KIND (sierra.cap, or scummvm.cap; in DIR
+  with --approved) is compared with agi16's own captures of it, the
+  game area from the sidecar's top line. A screenshot with a map must
+  also match the map: a check of the approval, not another way to
+  match.
+- The approvals are checked first, with the manifest. A bad approval
+  or sidecar, a stale manifest, or an approval that belongs to no
+  screenshot now is an ERROR.
+- A screenshot with no approval is NOT APPROVED, which is no failure.
+  With --require-approved it is an ERROR: every screenshot of the
+  scenarios run must have one.
+- A DIFFER is a failure too: agi16 no longer draws what was approved.
+
 The report is evidence for a person to review, not an approval
 (tests/expect/qpri/README.md, docs/ORACLES.md). It is written even if
 a run fails. Exits 0 if every comparison was made, whatever it found (a
@@ -76,96 +95,43 @@ import shutil
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scenarios  # noqa: E402
+from scenarios import SCENARIOS, build_games, shifted, variants  # noqa: E402
+import screens  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 # the screen line where agi16 starts the game area (src/gfx.h, GFX_TOP)
 AGI16_TOP = 0
 TOP = os.path.dirname(HERE)
-
-# NAME: (game, agi16 cycles, agi16 key script lines, oracle script
-# lines, {shot: [references]}[, variants]). A reference is "cap:CYCLE" (agi16's
-# capture at that cycle, taken by the key script built here), or
-# "mapvis:MAP" / "mappri:MAP" (tests/expect/MAP). Times are in ms after
-# the oracle's window appears; agi16 runs v10 = 2 as 10 cycles a second,
-# and so does an interpreter that keeps time, so each shot is taken well
-# after the screen it wants has become still. With variants V, agi16
-# runs the key script V times, the lines from cycle 3 on 0 to V - 1
-# cycles later, and "cap:C" names each run's capture.
-
-SCENARIOS = {
-    "hello": ("hello", 3,
-              ["2 capture", "2 reply enter"],
-              ["3000 shot window"],
-              {"window": ["cap:2"]}),
-    # room's logic quits (quit(1)) when its window closes
-    "room": ("room", 3,
-             ["2 capture", "2 reply enter"],
-             ["3000 shot window"],
-             {"window": ["cap:2"]}),
-    # ego's cel cycles while it stands, and while it is blocked
-    "ego": ("ego", 323,
-            ["2 capture", "2 reply enter", "4 capture", "5 capture",
-             "6 capture",
-             "10 key up", "60 capture", "61 capture",
-             "62 capture", "70 key left", "100 capture",
-             "101 capture", "102 capture", "110 key down",
-             "200 capture", "201 capture", "202 capture",
-             "210 key right", "320 capture", "321 capture",
-             "322 capture"],
-            ["3000 shot window", "3500 key Return", "5000 shot start",
-             "5500 key Up", "10500 shot up", "11000 key Left",
-             "13500 shot left", "14000 key Down", "22000 shot down",
-             "22500 key Right", "32000 shot right"],
-            {"window": ["cap:2"], "start": ["cap:4", "cap:5", "cap:6"],
-             "up": ["cap:60", "cap:61", "cap:62"],
-             "left": ["cap:100", "cap:101", "cap:102"],
-             "down": ["cap:200", "cap:201", "cap:202"],
-             "right": ["cap:320", "cap:321", "cap:322"]}),
-    # Alt-Z is set.key's controller 1 in Questive's logic 0: quit(0),
-    # whose prompt Esc answers
-    "quit": ("ego", 5,
-             ["2 capture", "2 reply enter", "4 key 0 44", "4 capture",
-              "4 reply esc"],
-             ["3000 shot window", "3500 key Return", "4500 key alt+z",
-              "6000 shot prompt"],
-             {"window": ["cap:2"], "prompt": ["cap:4"]},
-             3),    # ego's cel under the prompt: as for world
-    "world": ("world", 87,
-              ["2 capture", "2 reply enter", "4 key right",
-               "79 capture", "79 reply enter", "81 key left",
-               "85 capture", "85 reply enter"],
-              ["3000 shot room1", "3500 key Return", "4000 key Right",
-               "14000 shot room2", "14500 key Return", "15000 key Left",
-               "19000 shot back"],
-              {"room1": ["cap:2"], "room2": ["cap:79"],
-               "back": ["cap:85"]},
-              3),   # ego's cel on arrival depends on the cycle Right
-                    # was pressed: variants 1 and 2 press it later
-}
-for _p in ("lines", "fill", "pens", "ctrl"):
-    SCENARIOS["p" + _p] = ("p" + _p, 2, ["1 capture"],
-                           ["2500 shot pic"],
-                           {"pic": ["mapvis:pics/p%s.map" % _p]})
-    SCENARIOS["pr" + _p] = ("pr" + _p, 1,
-                            ["1 capture", "1 reply 97 30"],
-                            ["2500 shot pri"],
-                            {"pri": ["mappri:pics/p%s.map" % _p]})
-for _n in range(3):
-    SCENARIOS["qpri%d" % _n] = ("qpri%d" % _n, 1,
-                                ["1 capture", "1 reply 97 30"],
-                                ["2500 shot pri"], {"pri": ["cap:1"]})
-
 
 def fail(msg, status=1):
     sys.stderr.write("oracle-compare: %s\n" % msg)
     sys.exit(status)
 
 
+# --require-approved: a screenshot with no approval is an ERROR
+REQUIRE = False
+
+
 def parse_args(args):
     only, top = None, AGI16_TOP
-    while args and args[0] in ("--only", "--top"):
+    global APPROVED, REQUIRE
+    top_given = False
+    while args and args[0] in ("--only", "--top", "--approved",
+                               "--require-approved"):
+        if args[0] == "--require-approved":
+            REQUIRE = True
+            args = args[1:]
+            continue
         if len(args) < 2:
             fail("%s needs a value" % args[0], 2)
-        if args[0] == "--only":
+        if args[0] == "--approved":
+            if not os.path.isdir(args[1]):
+                fail("--approved: %s is not a directory" % args[1], 2)
+            APPROVED = args[1]
+        elif args[0] == "--only":
             only = args[1].split(",")
             unknown = [n for n in only if n not in SCENARIOS]
             if unknown:
@@ -174,9 +140,20 @@ def parse_args(args):
         else:
             if not args[1].isdigit() or not 0 <= int(args[1]) <= 32:
                 fail("--top: %r is not a line from 0 to 32" % args[1], 2)
-            top = int(args[1])
+            top, top_given = int(args[1]), True
         args = args[2:]
-    if len(args) == 3 and args[2] == "scummvm":
+    if len(args) in (3, 4) and args[2] == "approved":
+        kind = args[3] if len(args) == 4 else "sierra.cap"
+        if kind not in screens.KINDS:
+            fail("approved: kind %s is not one of %s"
+                 % (kind, ", ".join(sorted(screens.KINDS))), 2)
+        if top_given:
+            fail("--top is not for approved: each screenshot's sidecar "
+                 "gives its line", 2)
+        oracle = ("approved", kind)
+    elif REQUIRE:
+        fail("--require-approved is only for approved", 2)
+    elif len(args) == 3 and args[2] == "scummvm":
         oracle = ("scummvm",)
     elif len(args) == 3 and args[2] == "agi16":
         oracle = ("dosbox", "--interp", None)
@@ -200,16 +177,6 @@ def cap_name(n, v, cycle):
     """The 8.3 name of scenario number n's capture at a cycle, in its
     variant v."""
     return "O%02d%d%04d.CAP" % (n, v, cycle)
-
-
-def variants(name):
-    return SCENARIOS[name][5] if len(SCENARIOS[name]) > 5 else 1
-
-
-def shifted(cycle, v):
-    """A key script's cycle in variant v: from cycle 3 on (after the
-    first window closes), v cycles later."""
-    return cycle + v if cycle >= 3 else cycle
 
 
 def run_agi16(work, exe, names):
@@ -308,19 +275,26 @@ def references(work, n, name, refs):
     return specs
 
 
-def compare(work, sdir, n, name, shot, refs, top):
-    """(MATCH, DIFFER or ERROR, the report lines) for one screenshot."""
+def compare(work, sdir, n, name, shot, refs, top, given=None):
+    """(MATCH, DIFFER or ERROR, the report lines) for one screenshot:
+    the oracle's screenshot sdir/SHOT.png, or the capture given (an
+    approved one)."""
     png = os.path.join(sdir, shot + ".png")
     cap = os.path.join(sdir, shot + ".cap")
-    if not os.path.exists(png):
+    if given is not None:
+        os.makedirs(sdir, exist_ok=True)
+        shutil.copy(given, cap)
+        rc, text = 0, ""
+    elif not os.path.exists(png):
         return "ERROR", ["  %s: ERROR no screenshot" % shot]
-    try:
-        r = subprocess.run((sys.executable, "-I",
-                            os.path.join(HERE, "shot-decode"), png, cap),
-                           capture_output=True, text=True)
-        rc, text = r.returncode, (r.stdout + r.stderr).strip()
-    except OSError as e:
-        rc, text = 2, "shot-decode: %s" % e.strerror
+    else:
+        try:
+            r = subprocess.run((sys.executable, "-I",
+                                os.path.join(HERE, "shot-decode"), png, cap),
+                               capture_output=True, text=True)
+            rc, text = r.returncode, (r.stdout + r.stderr).strip()
+        except OSError as e:
+            rc, text = 2, "shot-decode: %s" % e.strerror
     if rc:
         return "ERROR", ["  %s: ERROR not decoded: %s" % (shot, text)]
     # the whole screen is compared moved up as far as the game area is
@@ -402,65 +376,162 @@ def compare(work, sdir, n, name, shot, refs, top):
     return ("MATCH" if match else "DIFFER"), out
 
 
+# where the approved screenshots are (--approved), and their manifest
+APPROVED = screens.SCREENS
+MANIFEST = screens.MANIFEST
+
+
+def approved_index(work, names, kind, directory=None):
+    """({(scenario, shot): (key, (path, top) or None)}, [problem, ...]):
+    each screenshot of names by its key with the games in work, and its
+    valid approval of kind. The problems are the approval directory's
+    (screens.index: a bad file or sidecar, a kind's interpreter), and
+    the manifest against the keys now, with approvals that belong to no
+    screenshot now (screens.check)."""
+    directory = directory or APPROVED
+    found, errs = screens.index(directory)
+    try:
+        computed = screens.entries_of(work)
+        errs += screens.check(computed, screens.read_manifest(MANIFEST),
+                              found)
+    except (OSError, screens.ScreensError) as e:
+        errs.append(str(e))
+    shots = {}
+    for name in names:
+        game, script = SCENARIOS[name][0], SCENARIOS[name][3]
+        for shot in SCENARIOS[name][4]:
+            k = screens.key(os.path.join(work, game), script, shot)
+            shots[(name, shot)] = (k, found.get(k, {}).get(kind))
+    return shots, errs
+
+
+def judge_approved(work, sdir, n, name, shot, path, top):
+    """(MATCH, DIFFER or ERROR, the report lines) for one approved
+    screenshot: agi16's own capture of it must match the approval, and
+    the approval each of its maps (a check of the approval, not another
+    way to match)."""
+    result, lines = compare(work, sdir, n, name, shot,
+                            scenarios.agi16_refs(name, shot), top,
+                            given=path)
+    for m in scenarios.map_refs(name, shot):
+        mresult, mlines = compare(work, sdir, n, name, shot, [m], top,
+                                  given=path)
+        lines += ["    the approval against its map: %s"
+                  % mlines[0].split(": ", 1)[1]] + mlines[1:]
+        if "ERROR" in (result, mresult):
+            result = "ERROR"
+        elif mresult == "DIFFER":
+            result = "DIFFER"
+    return result, lines
+
+
+def run_approved(work, exe, names, kind, require, report, counts):
+    """approved: agi16 against the approved screenshots; the status."""
+    shots, errs = approved_index(work, names, kind)
+    report += ["ERROR approvals: " + e for e in errs]
+    status = 1 if errs else 0
+    run = [n for n in names
+           if any(shots[(n, s)][1] for s in SCENARIOS[n][4])]
+    if run:
+        errors = run_agi16(work, exe, run)
+        report += ["ERROR " + e for e in errors]
+        status = status or (1 if errors else 0)
+    for name in names:
+        report.append("%s (%s):" % (name, SCENARIOS[name][0]))
+        for shot in SCENARIOS[name][4]:
+            k, hit = shots[(name, shot)]
+            bad = [e for e in errs if k in e]
+            if bad:
+                counts["ERROR"] += 1
+                report.append("  %s: ERROR its approval: %s" % (shot, bad[0]))
+            elif hit is None:
+                label = "ERROR" if require else "NOT APPROVED"
+                counts[label] += 1
+                report.append("  %s: %s (no %s%s)" % (
+                    shot, label, kind, ", and --require-approved"
+                    if require else ""))
+            else:
+                path, top = hit
+                result, lines = judge_approved(
+                    work, os.path.join(os.path.dirname(work), name),
+                    run.index(name), name, shot, path, top)
+                counts[result] += 1
+                lines[0] += " [approved %s, top %d]" % (
+                    os.path.basename(path), top)
+                report += lines
+    return status
+
+
+def run_live(out, work, exe, names, oracle, cmd, top, report, counts):
+    """agi16 against a running oracle; the status."""
+    if oracle[-1] is None:
+        # agi16 as its own oracle: an interpreter directory holding it
+        idir = os.path.join(out, "agi16-oracle")
+        os.mkdir(idir)
+        shutil.copy(exe, os.path.join(idir, "agi16.exe"))
+        oracle = oracle[:-1] + (idir,)
+    errors = run_agi16(work, exe, names)
+    report += ["ERROR " + e for e in errors]
+    status = 1 if errors else 0
+    for n, name in enumerate(names):
+        game, _, _, script, shots = SCENARIOS[name][:5]
+        sdir = os.path.join(out, name)
+        sfile = os.path.join(out, name + ".script")
+        with open(sfile, "w") as f:
+            f.write("".join(line + "\n" for line in script))
+        argv = (sys.executable, "-I", os.path.join(HERE, "oracle-shots")) \
+            + oracle + (os.path.join(work, game), sdir, sfile) \
+            + ((cmd,) if cmd else ())
+        r = subprocess.run(argv, capture_output=True, text=True)
+        report.append("%s (%s):" % (name, game))
+        if r.returncode:
+            report.append("  ERROR oracle run (status %d):" % r.returncode)
+            report += ["    " + line for line in
+                       (r.stderr.strip() or "(no message)").splitlines()]
+            status = 1
+        for shot, refs in shots.items():
+            result, lines = compare(work, sdir, n, name, shot, refs, top)
+            counts[result] += 1
+            report += lines
+    return status
+
+
 def main():
     names, top, exe, out, oracle, cmd = parse_args(sys.argv[1:])
-    if not os.environ.get("DISPLAY"):
+    if oracle[0] != "approved" and not os.environ.get("DISPLAY"):
         fail("no X display (run it under xvfb-run)", 2)
     work = os.path.join(out, "work")
     os.makedirs(work)
-    report = ["oracle: %s%s" % (oracle[0], " (%s)" % cmd if cmd else ""),
-              "game area of the oracle from line %d" % top]
+    if oracle[0] == "approved":
+        report = ["oracle: approved %s (tests/expect/screens)" % oracle[1]]
+    else:
+        report = ["oracle: %s%s" % (oracle[0], " (%s)" % cmd if cmd else ""),
+                  "game area of the oracle from line %d" % top]
     counts = {"MATCH": 0, "DIFFER": 0, "ERROR": 0}
+    if oracle[0] == "approved":
+        counts["NOT APPROVED"] = 0
     status = 0
     try:
-        for game in ("hello", "room", "ego", "world"):
-            shutil.copytree(os.path.join(TOP, "tests", "fixtures", game),
-                            os.path.join(work, game))
-        r = subprocess.run((sys.executable, "-I",
-                            os.path.join(HERE, "make-fixtures"), work),
-                           capture_output=True, text=True)
-        if r.returncode:
-            raise RunFailed("make-fixtures: %s" % (r.stdout + r.stderr)
-                            .strip())
-        if oracle[-1] is None:
-            # agi16 as its own oracle: an interpreter directory holding it
-            idir = os.path.join(out, "agi16-oracle")
-            os.mkdir(idir)
-            shutil.copy(exe, os.path.join(idir, "agi16.exe"))
-            oracle = oracle[:-1] + (idir,)
-        errors = run_agi16(work, exe, names)
-        report += ["ERROR " + e for e in errors]
-        status = 1 if errors else 0
-        for n, name in enumerate(names):
-            game, _, _, script, shots = SCENARIOS[name][:5]
-            sdir = os.path.join(out, name)
-            sfile = os.path.join(out, name + ".script")
-            with open(sfile, "w") as f:
-                f.write("".join(line + "\n" for line in script))
-            argv = (sys.executable, "-I", os.path.join(HERE, "oracle-shots")) \
-                + oracle + (os.path.join(work, game), sdir, sfile) \
-                + ((cmd,) if cmd else ())
-            r = subprocess.run(argv, capture_output=True, text=True)
-            report.append("%s (%s):" % (name, game))
-            if r.returncode:
-                report.append("  ERROR oracle run (status %d):" % r.returncode)
-                report += ["    " + line for line in
-                           (r.stderr.strip() or "(no message)").splitlines()]
-                status = 1
-            for shot, refs in shots.items():
-                result, lines = compare(work, sdir, n, name, shot, refs, top)
-                counts[result] += 1
-                report += lines
+        problem = build_games(work)
+        if problem:
+            raise RunFailed("make-fixtures: %s" % problem)
+        if oracle[0] == "approved":
+            status = run_approved(work, exe, names, oracle[1], REQUIRE,
+                                  report, counts)
+        else:
+            status = run_live(out, work, exe, names, oracle, cmd, top,
+                              report, counts)
     except (OSError, RunFailed) as e:
         report.append("ERROR the run stopped: %s" % e)
         status = 1
     finally:
-        report.append("%d MATCH, %d DIFFER, %d ERROR"
-                      % (counts["MATCH"], counts["DIFFER"], counts["ERROR"]))
+        report.append(", ".join("%d %s" % (v, k) for k, v in counts.items()))
         with open(os.path.join(out, "REPORT.txt"), "w") as f:
             f.write("".join(line + "\n" for line in report))
         print("\n".join(report))
-    sys.exit(1 if status or counts["ERROR"] else 0)
+    # against approved screenshots, a DIFFER means agi16 changed
+    sys.exit(1 if status or counts["ERROR"] or (
+        oracle[0] == "approved" and counts["DIFFER"]) else 0)
 
 
 class RunFailed(Exception):

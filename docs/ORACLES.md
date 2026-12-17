@@ -25,7 +25,8 @@ The rules are those of LICENSE-PROVENANCE.md:
 ## Tools
 
 All are host-side Python 3 scripts, with no imaging library. `make check`
-runs their tests (`tests/host/oracle.sh`).
+runs their tests (`tests/host/oracle.sh`, and `tests/host/screens.sh`
+for the approved screenshots).
 
 | Script | Does |
 |---|---|
@@ -33,9 +34,10 @@ runs their tests (`tests/host/oracle.sh`).
 | `scripts/cap-diff A B` | compares two screens, each a capture, a screenshot, a dump's plane (`vis:DUMP`, `pri:DUMP`) or a hand-authored map's (`mapvis:MAP`, `mappri:MAP`). It reports the differing pixels in runs, either over the whole screen or over the game area alone in AGI pixels (`--game`). The oracle's game area may start on another line (`--top-a`), or its whole screen may sit lower or higher (`--shift-a`, up or down); the lines moved off the screen must be black, or that is a difference. It exits 0 for the same, 1 for a difference, 2 for an input error, and 3 when a game area is not whole AGI pixels (text over it). `--png` writes the screens, a difference image and a mask |
 | `scripts/oracle-shots` | runs a game under ScummVM, or under DOSBox-X with an interpreter directory and a DOS command, sends keys and takes screenshots at given times, and writes `RUN.txt`, the record of the run. A failed xdotool call (focusing the window, placing the pointer, sending a key) stops the run, and the error is recorded in `RUN.txt` |
 | `scripts/oracle-record --run-by NAME --commit HASH OUTDIR...` | writes the provenance record of finished runs from their outputs, for `docs/oracle-runs/`: who ran them, the full commit, the Questive revision, the SHA-256 of the agi16.exe run, of every fixture file and of every interpreter file, each scenario's actions, and the reports. It writes no path and copies no file |
-| `scripts/oracle-compare` | runs the scenarios below under agi16 (DOSBox-X, key scripts) and under an oracle (`scummvm`, `sierra DIR CMD`, or `agi16` to check the pipeline), compares every screenshot with its references, and writes `REPORT.txt`, giving each screenshot MATCH, DIFFER or ERROR. It exits 1 if anything is incomplete (an ERROR, or a run that failed), never for a DIFFER |
+| `scripts/oracle-compare` | runs the scenarios below under agi16 (DOSBox-X, key scripts) and under an oracle (`scummvm`, `sierra DIR CMD`, or `agi16` to check the pipeline), compares every screenshot with its references, and writes `REPORT.txt`, giving each screenshot MATCH, DIFFER or ERROR. It exits 1 if anything is incomplete (an ERROR, or a run that failed), never for a DIFFER. With `approved` instead of an oracle, it compares agi16's own captures with the approved screenshots (below, "Approved"), needs no display, and exits 1 for a DIFFER too; `--require-approved` (as `make test` runs it) makes a screenshot with no approval an ERROR |
+| `scripts/screens-manifest` | checks that `tests/expect/screens/MANIFEST` lists every scenario screenshot by its key, and that each approved screenshot there has a valid sidecar and belongs to a screenshot; `--write` rewrites it, `--key`, `--expect` and `--top` look one up, and `--approve` copies a run's capture in, only if the key from the run's own `RUN.txt` is the screenshot's key now |
 
-`oracle-shots` and `oracle-compare` need an X display, `xdotool`,
+`oracle-shots` and `oracle-compare`, but for `approved`, need an X display, `xdotool`,
 ImageMagick's `import`, DOSBox-X, and ScummVM for the ScummVM runs. Run
 them under Xvfb:
 
@@ -255,11 +257,15 @@ not observed is still to be observed by another means, or by hand.
 
 ### Approved
 
-Approving an oracle needs a person's review. Only the `qpri` priority
-screens have an approval format so far (tests/expect/qpri/README.md):
-the capture is stored under its picture's hash as the oracle drew it,
-and its sidecar records the review and `top`, the line the capture's
-game area starts on.
+Approving an oracle needs a person's review. There are two approval
+formats. The `qpri` priority screens are approved by picture
+(tests/expect/qpri/README.md): the capture is stored under its
+picture's hash as the oracle drew it, and its sidecar records the
+review and `top`, the line the capture's game area starts on. The
+scenarios' screenshots are approved by key (tests/expect/screens/README.md):
+the SHA-256 of the game's files and the oracle's script up to the
+screenshot, with the same sidecar; `make test` compares agi16 with
+each (`scripts/oracle-compare agi16.exe OUTDIR approved`).
 
 | Picture | Kind | Oracle | Reviewed | `top` |
 |---|---|---|---|---|
@@ -280,9 +286,14 @@ default fill and where the game area sits. No test reads these oracles
 yet; one that does takes the oracle's game area from `scripts/qpri-manifest
 --top NAME KIND`.
 
-Nothing else is approved: the `room`, `ego`, `world` and window
-screens have no approval format yet, so their 2.936 screenshots, which
-match agi16's (below), are observations, not approved captures.
+Every scenario screenshot has an approved 2.936 one (`sierra.cap`),
+reviewed by Graham Ollis on 2026-12-17: 23 screens, as `ego window` and
+`quit window` are one. They come from the same run with agi16 at line 0
+(`top: 0`). Each was checked against what "Scenarios" says it shows;
+the eight map screens (`plines` ... `prctrl`) are also the same, pixel
+for pixel, as their hand-authored maps, and the three `qpri` ones are
+the pictures approved above. `make test` compares agi16 with all of
+them.
 
 ### ScummVM, 2026-12-11
 
