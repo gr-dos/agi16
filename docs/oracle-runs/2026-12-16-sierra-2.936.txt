@@ -1,0 +1,309 @@
+# The record of oracle runs, written by scripts/oracle-record
+# (docs/ORACLES.md). Hashes only: no interpreter or game file
+# is kept.
+run-by: Graham Ollis, with Claude Code, on Graham's own machine
+commit: f2754416e15ab6e8ab876a5df8cf71dbdf79443c
+questive: ccbdf8e9319a98175881aadf78ffe12ed0ced4d0
+recorded: 2026-12-16
+note: interpreter: Space Quest II 2.0D/F's 2.936; command SIERRA
+note: DOSBox-X 2026.01.02 SDL2 (its version line was not recorded in RUN.txt by this commit's oracle-shots; read from dosbox-x --version on the same machine)
+note: run 1: step 4, qpri0 with the default --top 8; run 2: step 5, every scenario with --top 0
+
+run 1 of 2
+agi16.exe: 7ec9d4b3317b6bf9bb1eb934f322171276ef623fdc20037b1811d8bb2f609134
+interpreter: dosbox
+version: (not recorded)
+command: SIERRA
+date: 2026-12-16
+screenshot: window grab, Version: ImageMagick 7.1.2-18 Q16 x86_64 23822 https://imagemagick.org
+interp-file: 2d4c5389e6665570f83f024cdbe9b369d048b864183d2921ca45e7f6758021cc AGI
+interp-file: b145061a2385d65060d944ad3a2e39a421037d11970f0dcddff4049909c04bf9 AGIDATA.OVL
+interp-file: 15d34e22ec347684d687f52126d1fa841c9890e2dca0979a44280ea60d59d7d1 CGA_GRAF.OVL
+interp-file: 1fdf25c213c081023605147b16e41e5859ed9d929b87bebd89af62c61b8e650f EGA_GRAF.OVL
+interp-file: d670b9ad81492f6894481553a0b71d4ffb16c60dfb8868a47ae8ab5207fb06fa HGC_FONT
+interp-file: fac72c92f45341dd6859d64fea923169550a1d39b66f3b36a0cdfc93d8618288 HGC_GRAF.OVL
+interp-file: 3747b13b930b43a28eb9251ce06d01494ae8c52138018c0863e44b8b15814015 HGC_OBJS.OVL
+interp-file: 44f738f0896e1ef69ad2329d19a9378651277c72d32dd26e3e2a28bb4fcca7f5 IBM_OBJS.OVL
+interp-file: 3df3460f286212fc6d7c790bc848ea95917dab8361c330d2da315a239409e284 JR_GRAF.OVL
+interp-file: 04be812d4f645888a08f12b6994fa5984c7bae32cc16760ebc8e55ce9a9fb4b2 SIERRA.COM
+interp-file: 424b524c8f40cc03da64d74f4b6380f4c2302be8db649c28f913e24334717520 SIERRA.INF
+interp-file: 24994e1d7f5c335c56199d5042a28838bfdeee619e161625bd217c48d14acd45 SQ21589
+interp-file: d11ac7bcfbef054f4875dc976d5b0c021394da080bebceabaad58492388ecf41 VG_GRAF.OVL
+scenario: qpri0
+  file: 709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: c5cf75c89e8463ee22dc06f38ea058d4fe68411f698e08000138e54b9e99b7d3 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 VIEWDIR
+  file: 903ea07706c706e23dbbf7352ad0c3697b46fa035ab0546bae1fe186335911c2 VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 2500 shot pri
+report:
+  oracle: dosbox (SIERRA)
+  game area of the oracle from line 8
+  qpri0 (qpri0):
+    pri: DIFFER from every reference; closest cap:1: game area DIFFER (game: 1280 pixels differ, x 0-159, y 160-167); whole screen DIFFER (screen: 5120 pixels differ, x 0-319, y 0-175)
+      game: 1280 pixels differ, x 0-159, y 160-167
+      y 160, x 0-159: 0 -> 4
+      y 161, x 0-159: 0 -> 4
+      y 162, x 0-159: 0 -> 4
+      y 163, x 0-159: 0 -> 4
+      y 164, x 0-159: 0 -> 4
+      y 165, x 0-159: 0 -> 4
+      y 166, x 0-159: 0 -> 4
+      y 167, x 0-159: 0 -> 4
+      screen: 5120 pixels differ, x 0-319, y 0-175
+      y 0, x 0-319: 4 -> 0
+      y 1, x 0-319: 4 -> 0
+      y 2, x 0-319: 4 -> 0
+      y 3, x 0-319: 4 -> 0
+      y 4, x 0-319: 4 -> 0
+      y 5, x 0-319: 4 -> 0
+      y 6, x 0-319: 4 -> 0
+      y 7, x 0-319: 4 -> 0
+      ... 8 more runs
+  0 MATCH, 1 DIFFER, 0 ERROR
+
+run 2 of 2
+agi16.exe: 7ec9d4b3317b6bf9bb1eb934f322171276ef623fdc20037b1811d8bb2f609134
+interpreter: dosbox
+version: (not recorded)
+command: SIERRA
+date: 2026-12-16
+screenshot: window grab, Version: ImageMagick 7.1.2-18 Q16 x86_64 23822 https://imagemagick.org
+interp-file: 2d4c5389e6665570f83f024cdbe9b369d048b864183d2921ca45e7f6758021cc AGI
+interp-file: b145061a2385d65060d944ad3a2e39a421037d11970f0dcddff4049909c04bf9 AGIDATA.OVL
+interp-file: 15d34e22ec347684d687f52126d1fa841c9890e2dca0979a44280ea60d59d7d1 CGA_GRAF.OVL
+interp-file: 1fdf25c213c081023605147b16e41e5859ed9d929b87bebd89af62c61b8e650f EGA_GRAF.OVL
+interp-file: d670b9ad81492f6894481553a0b71d4ffb16c60dfb8868a47ae8ab5207fb06fa HGC_FONT
+interp-file: fac72c92f45341dd6859d64fea923169550a1d39b66f3b36a0cdfc93d8618288 HGC_GRAF.OVL
+interp-file: 3747b13b930b43a28eb9251ce06d01494ae8c52138018c0863e44b8b15814015 HGC_OBJS.OVL
+interp-file: 44f738f0896e1ef69ad2329d19a9378651277c72d32dd26e3e2a28bb4fcca7f5 IBM_OBJS.OVL
+interp-file: 3df3460f286212fc6d7c790bc848ea95917dab8361c330d2da315a239409e284 JR_GRAF.OVL
+interp-file: 04be812d4f645888a08f12b6994fa5984c7bae32cc16760ebc8e55ce9a9fb4b2 SIERRA.COM
+interp-file: 424b524c8f40cc03da64d74f4b6380f4c2302be8db649c28f913e24334717520 SIERRA.INF
+interp-file: 24994e1d7f5c335c56199d5042a28838bfdeee619e161625bd217c48d14acd45 SQ21589
+interp-file: d11ac7bcfbef054f4875dc976d5b0c021394da080bebceabaad58492388ecf41 VG_GRAF.OVL
+scenario: ego
+  file: 441123d5d27746ff4f1347d61a6d5962625fe3cad08e3102dc37a4b9a9c29054 LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: 4caac9076f1a861a79af302f7b3de9d9c2dc890a4b3f02c6da403536b2a9485e PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: c227cf8ce099fb69efb3d0efb48634d0a465ac6c3808927d5bbccdb6bfe2b6a8 VIEWDIR
+  file: 81ad3d6a9419a4f07c7e783bcd29e4c4a98424aa3737b82e2d2abada4f520cf9 VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 3000 shot window
+  action: 3500 key Return
+  action: 5000 shot start
+  action: 5500 key Up
+  action: 10500 shot up
+  action: 11000 key Left
+  action: 13500 shot left
+  action: 14000 key Down
+  action: 22000 shot down
+  action: 22500 key Right
+  action: 32000 shot right
+scenario: hello
+  file: ca4f72a5979029dc3358166ed89475b658f12c2101c48d9dc53fe812fe6d2465 LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 VIEWDIR
+  file: 96db7ddd36baa5293bd276f26a91aa6ded8a7cca5963b0a72b25e022e0719923 VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 3000 shot window
+scenario: pctrl
+  file: 709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: 9d9f3a64bdf0379bb933f31fb6189a4c6f8a13d674e36a40e3c7ead58ee8f4a0 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 VIEWDIR
+  file: 3e00885ac602a9f92fea43f75df7069df62c4e4f80b53494bc143d419984ad4a VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 2500 shot pic
+scenario: pfill
+  file: 709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: 9d9f3a64bdf0379bb933f31fb6189a4c6f8a13d674e36a40e3c7ead58ee8f4a0 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 VIEWDIR
+  file: 1943eeb0a44eae509414b59b3d1d067a3e9da14b068f00c310654c1f005a4667 VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 2500 shot pic
+scenario: plines
+  file: 709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: 9d9f3a64bdf0379bb933f31fb6189a4c6f8a13d674e36a40e3c7ead58ee8f4a0 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 VIEWDIR
+  file: 4b00cce1348371b78905821cbda17598bc8352c73bea9cee5c6eebaf23d57544 VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 2500 shot pic
+scenario: ppens
+  file: 709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: 9d9f3a64bdf0379bb933f31fb6189a4c6f8a13d674e36a40e3c7ead58ee8f4a0 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 VIEWDIR
+  file: a1345eb6a0e20ded8819df1896cdf5835779a01b444b0678894afc9b6bb528c7 VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 2500 shot pic
+scenario: prctrl
+  file: 709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: c5cf75c89e8463ee22dc06f38ea058d4fe68411f698e08000138e54b9e99b7d3 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 VIEWDIR
+  file: 9c4a81abebde6fe791fc88ee9950a8cecf41f7aeab4a6ec92325450608ce80b4 VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 2500 shot pri
+scenario: prfill
+  file: 709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: c5cf75c89e8463ee22dc06f38ea058d4fe68411f698e08000138e54b9e99b7d3 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 VIEWDIR
+  file: f949995c9c9055a3fdfd80b505b00343947e44992d6b1a587af084a0f68935fc VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 2500 shot pri
+scenario: prlines
+  file: 709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: c5cf75c89e8463ee22dc06f38ea058d4fe68411f698e08000138e54b9e99b7d3 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 VIEWDIR
+  file: 69bd72a1fc404bbed26a809ffe9c8d7ca918655ada7695bf84d8d05ff534d776 VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 2500 shot pri
+scenario: prpens
+  file: 709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: c5cf75c89e8463ee22dc06f38ea058d4fe68411f698e08000138e54b9e99b7d3 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 VIEWDIR
+  file: 96908c6af963e49dae363bbb793b407a8187842962d2d8cf80b6763976525b80 VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 2500 shot pri
+scenario: qpri0
+  file: 709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: c5cf75c89e8463ee22dc06f38ea058d4fe68411f698e08000138e54b9e99b7d3 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 VIEWDIR
+  file: 903ea07706c706e23dbbf7352ad0c3697b46fa035ab0546bae1fe186335911c2 VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 2500 shot pri
+scenario: qpri1
+  file: 709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: c5cf75c89e8463ee22dc06f38ea058d4fe68411f698e08000138e54b9e99b7d3 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 VIEWDIR
+  file: 997c43f957fb384b635383177fd11bdba4140e80472e5056f2047e62f036e58e VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 2500 shot pri
+scenario: qpri2
+  file: 709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: c5cf75c89e8463ee22dc06f38ea058d4fe68411f698e08000138e54b9e99b7d3 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 VIEWDIR
+  file: 2515ff1d5144bb479ccc23eee553a6f2caebb84941103185482b5c27d7f9113c VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 2500 shot pri
+scenario: quit
+  file: 441123d5d27746ff4f1347d61a6d5962625fe3cad08e3102dc37a4b9a9c29054 LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: 4caac9076f1a861a79af302f7b3de9d9c2dc890a4b3f02c6da403536b2a9485e PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: c227cf8ce099fb69efb3d0efb48634d0a465ac6c3808927d5bbccdb6bfe2b6a8 VIEWDIR
+  file: 81ad3d6a9419a4f07c7e783bcd29e4c4a98424aa3737b82e2d2abada4f520cf9 VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 3000 shot window
+  action: 3500 key Return
+  action: 4500 key alt+z
+  action: 6000 shot prompt
+scenario: room
+  file: ca4f72a5979029dc3358166ed89475b658f12c2101c48d9dc53fe812fe6d2465 LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: 50a31c45bde956e2e58cffb0f04141acf288b48814ca972005f2e55942f16523 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 VIEWDIR
+  file: a489d311490581ed424c9dbbb5c9d71aa0fb4af4304b1bdf8a71d66d0ca97fc5 VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 3000 shot window
+scenario: world
+  file: fe1d3abb9b2cc727c555786663cf3f512493e4c98b64768e6e664c0e9e6a3d4a LOGDIR
+  file: e007e9647e467220237ec3a959480f39a5a4c5231e5c3afa8b576989b60c2843 OBJECT
+  file: 49961b59e9874d5c4f6e19e123ec957ad41411c2e0c3ce2bc2a0b6b5489fa460 PICDIR
+  file: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 SNDDIR
+  file: f449d6c534ffb168c937c0f5dd7777ba29f428c36b0c343b4cf6121aca08b061 VIEWDIR
+  file: faf5bb33edf20ee762c88cfe804e3d5ff2a2ec6fdfd70177c676647977b18882 VOL.0
+  file: 353fd628b7f6e7d426e5d6a27d1bc3ac22fa7f812e7594cf2ec5ca1175785b50 WORDS.TOK
+  action: 3000 shot room1
+  action: 3500 key Return
+  action: 4000 key Right
+  action: 14000 shot room2
+  action: 14500 key Return
+  action: 15000 key Left
+  action: 19000 shot back
+report:
+  oracle: dosbox (SIERRA)
+  game area of the oracle from line 0
+  hello (hello):
+    window: MATCH cap:2: game area (text over it); whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 2306 pixels differ, x 94-217, y 75-100
+  room (room):
+    window: MATCH cap:2: game area (text over it); whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 18826 pixels differ, x 0-319, y 0-175
+  ego (ego):
+    window: MATCH cap:2: game area (text over it); whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 20014 pixels differ, x 0-319, y 0-175
+    start: MATCH cap:5: game area MATCH; whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 15694 pixels differ, x 0-319, y 0-175
+    up: MATCH cap:60: game area MATCH; whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 15600 pixels differ, x 0-319, y 0-175
+    left: MATCH cap:102: game area MATCH; whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 15602 pixels differ, x 0-319, y 0-175
+    down: MATCH cap:202: game area MATCH; whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 15678 pixels differ, x 0-319, y 0-175
+    right: MATCH cap:322: game area MATCH; whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 15634 pixels differ, x 0-319, y 0-175
+  quit (ego):
+    window: MATCH cap:2: game area (text over it); whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 20014 pixels differ, x 0-319, y 0-175
+    prompt: MATCH cap:4: game area (text over it); whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 20085 pixels differ, x 0-319, y 0-175
+  world (world):
+    room1: MATCH cap:2: game area (text over it); whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 20014 pixels differ, x 0-319, y 0-175
+    room2: MATCH cap:80/1: game area (text over it); whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 19657 pixels differ, x 0-319, y 0-175
+    back: MATCH cap:85: game area (text over it); whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 20014 pixels differ, x 0-319, y 0-175
+  plines (plines):
+    pic: MATCH mapvis:pics/plines.map: game area MATCH
+  prlines (prlines):
+    pri: MATCH mappri:pics/plines.map: game area MATCH
+  pfill (pfill):
+    pic: MATCH mapvis:pics/pfill.map: game area MATCH
+  prfill (prfill):
+    pri: MATCH mappri:pics/pfill.map: game area MATCH
+  ppens (ppens):
+    pic: MATCH mapvis:pics/ppens.map: game area MATCH
+  prpens (prpens):
+    pri: MATCH mappri:pics/ppens.map: game area MATCH
+  pctrl (pctrl):
+    pic: MATCH mapvis:pics/pctrl.map: game area MATCH
+  prctrl (prctrl):
+    pri: MATCH mappri:pics/pctrl.map: game area MATCH
+  qpri0 (qpri0):
+    pri: MATCH cap:1: game area MATCH; whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 5120 pixels differ, x 0-319, y 0-175
+  qpri1 (qpri1):
+    pri: MATCH cap:1: game area MATCH; whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 7590 pixels differ, x 0-319, y 0-175
+  qpri2 (qpri2):
+    pri: MATCH cap:1: game area MATCH; whole screen (moved down 8 lines) MATCH
+      whole screen as drawn, for the record: screen: 6772 pixels differ, x 0-319, y 0-175
+  24 MATCH, 0 DIFFER, 0 ERROR

@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Write the provenance record of finished oracle-compare runs.
+
+usage: scripts/oracle-record --run-by NAME --commit HASH [--note TEXT]...
+                             OUTDIR...
+
+Each OUTDIR is the output of one scripts/oracle-compare run. The record,
+printed on standard output, is meant to be committed beside the results
+it backs (docs/oracle-runs/, docs/ORACLES.md "Results"). It holds:
+
+- who ran it (--run-by; whoever approves captures later is recorded in
+  their sidecars, separately), the full commit of agi16 and the tools
+  (--commit, 40 hex digits), the pinned Questive revision of this tree,
+  and any --note lines;
+- for each OUTDIR: the SHA-256 of the agi16.exe that was run (the copy
+  in OUTDIR/work), the report's first lines (oracle and --top), the
+  interpreter, its version, command, date and screenshot tool, the
+  SHA-256 of each interpreter file (once: they must be the same for
+  every scenario), each scenario's game files' SHA-256 and actions, any
+  missing screenshot or error, and REPORT.txt itself.
+
+It holds no path: OUTDIR is written as OUTDIR, the home directory as ~,
+and the game and interpreter directories are left out. It never copies
+a file, and reads nothing of the interpreter: only the hashes that
+scripts/oracle-shots recorded in RUN.txt.
+
+Exits 0 when written, 1 if an OUTDIR is not a complete oracle-compare
+output (no REPORT.txt or work/agi16.exe, a scenario with no RUN.txt, or
+interpreter files that differ between scenarios), 2 on bad arguments.
+
+This is a host-side test tool. It is not part of agi16.exe.
+"""
+
+import datetime
+import hashlib
+import os
+import re
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import qpri  # noqa: E402
+
+# RUN.txt keys taken once per OUTDIR (the same for every scenario)
+COMMON = ("interpreter", "version", "emulates", "command", "date",
+          "screenshot")
+
+
+class RecordError(Exception):
+    pass
+
+
+def fail(msg, status):
+    sys.stderr.write("oracle-record: %s\n" % msg)
+    sys.exit(status)
+
+
+def parse_args(args):
+    run_by, commit, notes, outs = None, None, [], []
+    while args:
+        a = args.pop(0)
+        if a in ("--run-by", "--commit", "--note"):
+            if not args:
+                fail("%s needs a value" % a, 2)
+            v = args.pop(0)
+            if "\n" in v or not v.strip():
+                fail("%s: %r is empty or has a newline" % (a, v), 2)
+            if a == "--run-by":
+                run_by = v.strip()
+            elif a == "--commit":
+                commit = v
+            else:
+                notes.append(v.strip())
+        elif a.startswith("--"):
+            fail("unknown option %s" % a, 2)
+        else:
+            outs.append(a)
+    if not run_by or not commit or not outs:
+        sys.stderr.write(__doc__)
+        sys.exit(2)
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        fail("--commit: %r is not a full commit hash" % commit, 2)
+    return run_by, commit, notes, outs
+
+
+def sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def clean(text, out):
+    """text with OUTDIR and the home directory written as names."""
+    text = text.replace(os.path.abspath(out), "OUTDIR")
+    home = os.path.expanduser("~")
+    return text.replace(home, "~") if home not in ("", "/") else text
+
+
+def read_run(path):
+    """RUN.txt as [(key, value)], in order."""
+    pairs = []
+    with open(path) as f:
+        for line in f:
+            key, sep, value = line.rstrip("\n").partition(": ")
+            if sep:
+                pairs.append((key, value))
+            elif line.strip():
+                pairs.append((line.rstrip("\n").rstrip(":"), ""))
+    return pairs
+
+
+def record_one(out):
+    """The record lines of one OUTDIR."""
+    report = os.path.join(out, "REPORT.txt")
+    exe = os.path.join(out, "work", "agi16.exe")
+    for path in (report, exe):
+        if not os.path.isfile(path):
+            raise RecordError("%s: missing (not a finished oracle-compare "
+                              "output?)" % path)
+    names = sorted(f[:-len(".script")] for f in os.listdir(out)
+                   if f.endswith(".script"))
+    if not names:
+        raise RecordError("%s: no scenario" % out)
+    common, interp, scenarios = {}, None, []
+    for name in names:
+        path = os.path.join(out, name, "RUN.txt")
+        if not os.path.isfile(path):
+            raise RecordError("%s: missing" % path)
+        pairs = read_run(path)
+        files = [v for k, v in pairs if k == "interp-file"]
+        if interp is None:
+            interp = files
+        elif files != interp:
+            raise RecordError("%s: its interpreter files differ from the "
+                              "other scenarios'" % path)
+        for k, v in pairs:
+            if k in COMMON:
+                if k in common and common[k] != v:
+                    raise RecordError("%s: %s %r differs from %r"
+                                      % (path, k, v, common[k]))
+                common[k] = v
+        scenarios.append((name, [(k, v) for k, v in pairs
+                                 if k in ("file", "action", "missing",
+                                          "error")]))
+    lines = ["agi16.exe: %s" % sha256(exe)]
+    with open(report) as f:
+        report_lines = [clean(line.rstrip("\n"), out) for line in f]
+    for k in COMMON:
+        if k in common:
+            lines.append("%s: %s" % (k, common[k] or "(not recorded)"))
+    lines += ["interp-file: %s" % v for v in interp or []]
+    for name, pairs in scenarios:
+        lines.append("scenario: %s" % name)
+        lines += ["  %s: %s" % (k, clean(v, out)) for k, v in pairs]
+    lines.append("report:")
+    lines += ["  " + line for line in report_lines]
+    return lines
+
+
+def main():
+    run_by, commit, notes, outs = parse_args(sys.argv[1:])
+    lines = ["# The record of oracle runs, written by scripts/oracle-record",
+             "# (docs/ORACLES.md). Hashes only: no interpreter or game file",
+             "# is kept.",
+             "run-by: %s" % run_by,
+             "commit: %s" % commit,
+             "questive: %s" % (qpri.fixtures_revision() or "unknown"),
+             "recorded: %s" % datetime.date.today().isoformat()]
+    lines += ["note: %s" % n for n in notes]
+    try:
+        for n, out in enumerate(outs, 1):
+            lines += ["", "run %d of %d" % (n, len(outs))]
+            lines += record_one(out)
+    except (OSError, UnicodeDecodeError, RecordError) as e:
+        fail(str(e), 1)
+    sys.stdout.write("".join(line + "\n" for line in lines))
+
+
+if __name__ == "__main__":
+    main()

@@ -170,9 +170,10 @@ ARCHITECTURE.md, "Test design".
       locally captured oracle. Erasing and redrawing objects around
       `draw.pic` comes with `obj`.*
 - [x] `gfx_ega`: mode 0Dh, the blit table, dirty rectangles, ROM font
-      text, captures. *The game area's position (line 8) is to be
-      confirmed against 2.936: ScummVM, emulating 2.917, draws it from
-      line 16 (ORACLES.md, "Results").*
+      text, captures. *The game area's position: 2.936 draws it from
+      line 0 in the fixtures, which do not call `configure.screen`;
+      agi16 draws it from line 8, to be changed (#26; OBSERVATIONS.md,
+      "The screen"). ScummVM, emulating 2.917, draws it from line 16.*
 - [x] `text`: message windows, restored from the packed buffer; the quit
       prompt. *`print` and `quit(0)`, with `%` substitutions, wrapping,
       "too verbose", `f15`, `v21`, and blits clipped around an open
@@ -221,8 +222,10 @@ ARCHITECTURE.md, "Test design".
       every scenario except one thing: it draws the screen 8 lines lower
       than agi16 (ORACLES.md, "Results"). Approved: the priority screens
       of qpri0-qpri2, from ScummVM, stored as drawn with `top: 16` in
-      their sidecars (PR #31). Still to do: the 2.936 run, which also
-      decides the game area's line (#26); approval of the other expected
+      their sidecars (PR #31). 2.936 (Space Quest II 2.0D/F, 2026-12-16)
+      matched every scenario, with its game area from line 0 where
+      agi16's is at line 8 (#26). Still to do: agi16's game area at line
+      0 (#26); approval of 2.936 captures and the other expected
       outputs by a person; and what screenshots cannot show (ORACLES.md,
       "Limits"): note timing and the sound flag, `or`/`else`, the
       horizon, and object fields that are not drawn.*

@@ -27,6 +27,12 @@ write them.
 |---|---|---|
 | `quit(0)` shows a window reading "Press ENTER to quit." and, below it, "Press ESC to keep playing."; Enter quits, Esc plays on. | Questive, "Leaving a game" | the same text and keys (`src/text.c`). Whether `f15` or `v21` change the prompt's wait is not recorded; agi16 ignores them (to be observed). |
 
+## The screen
+
+| Observation | Source | agi16 |
+|---|---|---|
+| With no `configure.screen` call, the 168-line game area is drawn from screen line 0; lines 168-199 stay black (the status and input lines are off). Text windows are placed with the game area. | 2.936 (Space Quest II 2.0D/F) under DOSBox-X, 2026-12-16: `scripts/oracle-compare`, qpri0 and every other scenario (ORACLES.md, "Results") | draws the game area from line 8, 8 lines lower; everything else on these screens matches once that is allowed for (#26) |
+
 ## To be observed
 
 Behaviour agi16 has chosen without an observation, to test against
@@ -37,7 +43,5 @@ Behaviour agi16 has chosen without an observation, to test against
 - the quit prompt with `f15` or `v21` set;
 - a window opened and closed between `draw.pic` and `show.pic`;
 - the length and nesting limits of a message's text;
-- the screen line where the game area starts. agi16 uses line 8;
-  ScummVM, emulating 2.917, draws it from line 16, with its text
-  windows lower by the same amount (ORACLES.md, "Results"). That is not
-  an observation of 2.936.
+- where the game area starts after `configure.screen`, which no fixture
+  calls yet.

@@ -21,7 +21,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/agi16-oracle.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 python3 -I - "$top" "$work" <<'PY'
-import importlib.machinery, importlib.util, os, struct, subprocess, sys, zlib
+import hashlib, importlib.machinery, importlib.util, os, struct, subprocess, sys, zlib
 
 top, work = sys.argv[1], sys.argv[2]
 os.chdir(work)
@@ -464,7 +464,11 @@ ok("oracle-compare needs a display", rc == 2 and "no X display" in out
 os.mkdir("bin")
 FAKES = {
     "scummvm": """#!/bin/sh
-case "$1" in --version) echo "ScummVM fake"; exit 0 ;; esac
+case "$1" in
+--version)
+    [ "$FAKE_XDO" = version ] && { echo "boom" >&2; exit 1; }
+    echo "ScummVM fake"; exit 0 ;;
+esac
 exec sleep 30
 """,
     "import": """#!/bin/sh
@@ -488,7 +492,7 @@ esac
 exit 0
 """,
     "dosbox-x": """#!/bin/sh
-case "$1" in --version) echo "DOSBox-X fake"; exit 0 ;; esac
+case "$1" in --version) echo; echo "DOSBox-X fake"; exit 0 ;; esac
 exit 3
 """,
 }
@@ -530,6 +534,22 @@ for xdo, words in (("nodisplay", "xdotool search --onlyvisible --pid"),
     ok("oracle-shots: a failed xdotool call stops the run: " + xdo,
        rc == 1 and "error: " + words in rec and words in out
        and not os.path.exists("os-%s/a.png" % xdo), out + rec)
+# a version command that fails stops the run with its message, which
+# is never recorded as the version
+rc, out = run_fake("version", "oracle-shots", "scummvm", "game", "os-ver",
+                   "shots.txt")
+ok("oracle-shots: a failed version command",
+   rc == 1 and "scummvm --version failed (status 1): boom" in out
+   and not os.path.exists("os-ver"), out)
+
+# a DOSBox-X run: the version is its first line with text (DOSBox-X
+# starts with a blank one); this fake exits at once, which is recorded
+rc, out = run_fake("ok", "oracle-shots", "dosbox", "game", "os-dos",
+                   "shots.txt", "GO")
+rec = record("os-dos")
+ok("oracle-shots: DOSBox-X's version, and an interpreter that exits",
+   rc == 1 and "version: DOSBox-X fake" in rec
+   and "error: the interpreter exited with status 3" in rec, out + rec)
 
 # a window search that finds nothing is waited out, then reported
 loader = importlib.machinery.SourceFileLoader(
@@ -696,6 +716,61 @@ ok("oracle-compare: an incomplete run exits 1 and writes its report",
    and "ERROR oracle run (status 1)" in rep and "Can't open display" in rep
    and "pri: ERROR no screenshot" in rep
    and rep.rstrip().endswith("0 MATCH, 0 DIFFER, 1 ERROR"), out + rep)
+
+# ------------------------------------------------------------------
+# oracle-record: the provenance record of a finished run, hashes only
+
+def outdir(d, b_interp="1" * 64):
+    os.makedirs(os.path.join(d, "work"))
+    open(os.path.join(d, "work", "agi16.exe"), "wb").write(b"MZexe")
+    open(os.path.join(d, "REPORT.txt"), "w").write(
+        "oracle: dosbox (SIERRA)\nsee %s/a/pri.png\n1 MATCH, 0 DIFFER, "
+        "0 ERROR\n" % os.path.abspath(d))
+    for name, ih in (("a", "1" * 64), ("b", b_interp)):
+        open(os.path.join(d, name + ".script"), "w").write("2500 shot pri\n")
+        os.mkdir(os.path.join(d, name))
+        open(os.path.join(d, name, "RUN.txt"), "w").write(
+            "interpreter: dosbox\nversion: X 1\ncommand: SIERRA\n"
+            "date: 2026-12-16\ngame: %s/work/%s\nfile: %s LOGDIR\n"
+            "interp: %s/secret/SQ2\ninterp-file: %s AGI\n"
+            "action: 2500 shot pri\n"
+            % (os.path.abspath(d), name, "2" * 64, os.path.expanduser("~"),
+               ih))
+
+
+COMMIT = "f" * 40
+outdir("rec")
+rc, out = run("oracle-record", "--run-by", "A Person", "--commit", COMMIT,
+              "--note", "a note", "rec")
+exe_sha = hashlib.sha256(b"MZexe").hexdigest()
+ok("oracle-record: a record", rc == 0
+   and "run-by: A Person\ncommit: " + COMMIT in out
+   and "note: a note" in out and "agi16.exe: " + exe_sha in out
+   and out.count("interp-file: " + "1" * 64 + " AGI") == 1
+   and "scenario: a\n  file: " + "2" * 64 + " LOGDIR\n  action: 2500 shot "
+   "pri\nscenario: b" in out and "  see OUTDIR/a/pri.png" in out
+   and "version: X 1" in out, out)
+ok("oracle-record: no path in the record",
+   os.path.abspath("rec") not in out and "secret" not in out
+   and os.path.expanduser("~") + "/" not in out, out)
+outdir("rec-differ", b_interp="3" * 64)
+rc, out = run("oracle-record", "--run-by", "A", "--commit", COMMIT,
+              "rec-differ")
+ok("oracle-record refuses interpreter files that differ",
+   rc == 1 and "interpreter files differ" in out, out)
+outdir("rec-norun")
+os.remove(os.path.join("rec-norun", "b", "RUN.txt"))
+rc, out = run("oracle-record", "--run-by", "A", "--commit", COMMIT,
+              "rec-norun")
+ok("oracle-record refuses a scenario with no RUN.txt",
+   rc == 1 and "RUN.txt: missing" in out, out)
+for name, args in (("a short commit", ("--run-by", "A", "--commit", "abc",
+                                       "rec")),
+                   ("no --run-by", ("--commit", COMMIT, "rec")),
+                   ("an empty --run-by", ("--run-by", " ", "--commit",
+                                          COMMIT, "rec"))):
+    rc, out = run("oracle-record", *args)
+    ok("oracle-record refuses " + name, rc == 2, out)
 
 print("oracle: %d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)
